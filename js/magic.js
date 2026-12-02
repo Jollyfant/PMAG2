@@ -47,7 +47,8 @@ function getMagicProtocols(specimen, type, indices) {
 }
 
 // Returns a Map of each specimen with steps to its type: the importer's, or the one given by the step labels.
-// The type of the other specimens is asked once; cancel leaves them out (type null).
+// The type of the other specimens is asked for them all; an answer that is not a type is asked again,
+// and cancel leaves them out (type null).
 function getMagicDemagnetizationTypes(specimens) {
   const types = new Map();
   const untyped = [];
@@ -63,11 +64,22 @@ function getMagicDemagnetizationTypes(specimens) {
 
   const names = (list) => list.slice(0, 5).map(x => x.name).join(", ") + (list.length > 5 ? ", ..." : "");
 
-  const askedType = getMagicDemagnetizationType(prompt(
-    `${untyped.length} specimen(s) have no demagnetization type (${names(untyped)}). ` +
-    "Enter thermal or alternating (AF) to use for all of them, or cancel to leave them out. " +
-    "The type of each specimen can be set in the interpretation portal."
-  ));
+  const question =
+    `${untyped.length} specimen(s) have no demagnetization type, and their step labels do not give one: ${names(untyped)}.\n\n` +
+    "MagIC needs the type to describe each step: a temperature (thermal) or a peak alternating field (AF), " +
+    "each with its own method code and unit.\n\n" +
+    "Enter thermal or AF to use for all of these specimens and click OK. " +
+    "Cancel leaves them out of the export. " +
+    "To give specimens different types, set them in the interpretation portal before exporting.";
+
+  let answer = prompt(question, "");
+  let askedType = getMagicDemagnetizationType(answer);
+
+  // An answer that is not a type (e.g. a typo) is asked again, so that only cancel leaves the specimens out
+  while (answer !== null && askedType === null) {
+    answer = prompt(`"${answer}" is not a demagnetization type. Enter thermal or AF, or cancel.\n\n` + question, "");
+    askedType = getMagicDemagnetizationType(answer);
+  }
 
   if (askedType === null) {
     notify("danger", `${untyped.length} specimen(s) without a demagnetization type were left out of the MagIC export: ${names(untyped)}.`);
@@ -455,18 +467,44 @@ function parseMagicSiteNaming(answer) {
   return sample => site(String(sample)) || String(sample);
 }
 
-// Asks once how site names follow from the sample names; an answer that is not a convention uses the sample names
-function getMagicSiteNaming() {
-  const answer = prompt(
-    "Sites are taken from the sample names. Enter the sample naming convention: " +
-    "1 = XXXXY (site XXXX, sample letter Y); 2 = XXXX-YY; 3 = XXXX.YY; " +
-    "4-Z = XXXXYYY with a sample designation of Z characters; 5 = site name same as sample; " +
-    "7-Z = XXXXYYY with a site designation of Z characters.", "5");
-  const naming = parseMagicSiteNaming(answer);
-  if (naming === null) {
-    notify("warning", "No sample naming convention was given (" + answer + "): each sample is exported as its own site.");
-    return parseMagicSiteNaming("5");
+// Asks how site names follow from the sample names, showing what the first sample name becomes under each
+// convention (the numbers are PmagPy's). An answer that is not a convention is asked again; cancel makes
+// each sample its own site.
+function getMagicSiteNaming(sampleNames) {
+  const samples = [...new Set((sampleNames || []).map(String))];
+  const first = samples[0];
+  const example = (convention) => first === undefined ? "" : ` (${first} → ${parseMagicSiteNaming(convention)(first)})`;
+  const lastZ = 2;
+  const firstZ = first === undefined ? 4 : Math.max(1, first.length - 2);
+
+  const question =
+    "MagIC groups samples into sites, and each sample needs one. " +
+    "Choose how the site names follow from the sample names (the number is the naming convention, as in PmagPy)" +
+    (first === undefined ? "" : `, shown with your first sample, ${first}`) + ":\n\n" +
+    `5 — each sample is its own site${example("5")}\n` +
+    `1 — site name, then one character for the sample${example("1")}\n` +
+    `2 — site name, a hyphen, then the sample${example("2")}\n` +
+    `3 — site name, a period, then the sample${example("3")}\n` +
+    `4-Z — site name, then Z characters for the sample, e.g. 4-${lastZ}${example("4-" + lastZ)}\n` +
+    `7-Z — the first Z characters are the site, e.g. 7-${firstZ}${example("7-" + firstZ)}\n\n` +
+    "Enter a convention and click OK. Cancel makes each sample its own site.";
+
+  let answer = prompt(question, "5");
+  let naming = parseMagicSiteNaming(answer);
+
+  // An answer that is not a convention (e.g. a typo, or 4 without Z) is asked again
+  while (answer !== null && naming === null) {
+    answer = prompt(`"${answer}" is not a naming convention. Enter one of 5, 1, 2, 3, 4-Z or 7-Z, or cancel.\n\n` + question, "5");
+    naming = parseMagicSiteNaming(answer);
   }
+
+  if (naming === null) naming = parseMagicSiteNaming("5");
+
+  if (samples.length > 0) {
+    const sites = new Set(samples.map(naming));
+    notify("info", `${samples.length} sample(s) are exported in ${sites.size} site(s)${example(answer === null ? "5" : answer)}.`);
+  }
+
   return naming;
 }
 
@@ -506,7 +544,11 @@ const MAGIC_LOCATION_HEADER = [
 
 // Asks for the name of the location of the study; an empty answer or cancel keeps the default name
 function getMagicLocationName(defaultName) {
-  const answer = prompt("All sites are put in one location for the study. Enter its name (for example the study area):", defaultName);
+  const answer = prompt(
+    "MagIC requires each site to belong to a location, so all sites are put in one location for the study. " +
+    "Locations that group sites differently, such as those of poles, can be added in MagIC.\n\n" +
+    "Enter its name (for example the study area) and click OK. " +
+    `Cancel or an empty name uses "${defaultName}".`, defaultName);
   return (answer === null || answer.trim() === "") ? defaultName : answer.trim();
 }
 

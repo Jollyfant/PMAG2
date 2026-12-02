@@ -400,7 +400,7 @@ function exportMagIC() {
   var unmatchedSteps = new Array();
 
   // Sites are taken from the sample names by a naming convention entered by the user
-  var siteOf = getMagicSiteNaming();
+  var siteOf = getMagicSiteNaming(fileSpecimens.flat().filter(x => specimenTypes.get(x)).map(x => x.sample || x.name));
 
   // One location for the study, which every site belongs to
   var locationName = getMagicLocationName(data.length === 1 ? data[0].name.split(".").shift() : "Study area");

@@ -1373,7 +1373,7 @@ function convert_MAGIC() {
   let orientationConflicts = notifyMagicOrientationConflicts(exportSpecimens, x => x.sample || x.name);
 
   // Sites are taken from the sample names by a naming convention entered by the user
-  let siteOf = getMagicSiteNaming();
+  let siteOf = getMagicSiteNaming(exportSpecimens.map(x => x.sample || x.name));
 
   // One location for the study, which every site belongs to
   const locationName = getMagicLocationName("Study area");
