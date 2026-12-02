@@ -535,8 +535,9 @@ function getMagicSiteAge(ages) {
   };
 }
 
-// One location holds all sites of the export (MagIC requires each site to have one). Locations that group
-// sites differently, such as those of poles, can be added to it later.
+// One location holds all sites of the export (MagIC requires each site to have one). A location is any
+// collection of sites and holds the results that are means of site means, such as poles; other locations
+// can be added to the export as additional rows.
 const MAGIC_LOCATION_HEADER = [
   "location", "location_type", "geologic_classes", "lithologies", "lat_s", "lat_n", "lon_w", "lon_e",
   "age_low", "age_high", "age_unit", "method_codes", "citations", "software_packages", "description"
@@ -545,8 +546,10 @@ const MAGIC_LOCATION_HEADER = [
 // Asks for the name of the location of the study; an empty answer or cancel keeps the default name
 function getMagicLocationName(defaultName) {
   const answer = prompt(
-    "MagIC requires each site to belong to a location, so all sites are put in one location for the study. " +
-    "Locations that group sites differently, such as those of poles, can be added in MagIC.\n\n" +
+    "MagIC requires each site to belong to a location. A location is any collection of sites, and it is where " +
+    "results that are means of site means, such as a paleomagnetic pole, are stored. " +
+    "All sites of this export are put in one location for the study; other locations (e.g. one for each pole) " +
+    "can be added to the export as additional rows.\n\n" +
     "Enter its name (for example the study area) and click OK. " +
     `Cancel or an empty name uses "${defaultName}".`, defaultName);
   return (answer === null || answer.trim() === "") ? defaultName : answer.trim();
