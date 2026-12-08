@@ -1350,13 +1350,7 @@ function convert_MAGIC() {
 
   const DELIM = ">>>>>>>>>>";
 
-  let contributionLines = [
-    "tab delimited\tcontribution",
-    "version\ttimestamp\tcontributor\tdata_model_version",
-    "1\t" +
-    new Date().toISOString() +
-    "\tAnonymous\t3.0"
-  ];
+  // No contribution table: MagIC builds it when the file is uploaded
 
   // Steps whose label gives no treatment are left out; then one demagnetization type per specimen, used in every table
   let readableSpecimens = specimens.map(getMagicReadableSpecimen);
@@ -1617,10 +1611,6 @@ function convert_MAGIC() {
   notifyMagicUnmatchedSteps(unmatchedSteps);
 
   let content = [
-
-    contributionLines.join("\n"),
-
-    DELIM,
 
     locationsLines.join("\n"),
 
