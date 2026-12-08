@@ -403,7 +403,10 @@ function exportMagIC() {
   var siteOf = getMagicSiteNaming(fileSpecimens.flat().filter(x => specimenTypes.get(x)).map(x => x.sample || x.name));
 
   // One location for the study, which every site belongs to
-  var locationName = getMagicLocationName(data.length === 1 ? data[0].name.split(".").shift() : "Study area");
+  var locationName = getMagicLocationName();
+  if(locationName === null) {
+    return notify("warning", "The MagIC export was stopped: no location name was entered.");
+  }
   var magicSampleRecords = new Object();
   var magicSiteRecords = new Object();
 

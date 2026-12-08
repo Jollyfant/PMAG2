@@ -543,16 +543,21 @@ const MAGIC_LOCATION_HEADER = [
   "age_low", "age_high", "age_unit", "method_codes", "citations", "software_packages", "description"
 ];
 
-// Asks for the name of the location of the study; an empty answer or cancel keeps the default name
-function getMagicLocationName(defaultName) {
-  const answer = prompt(
+// Asks for the name of the location of the study. There is no default: a made-up name (or the file name)
+// would go into MagIC unnoticed. An empty answer is asked again; cancel returns null and stops the export
+function getMagicLocationName() {
+  const question =
     "MagIC requires each site to belong to a location. A location is any collection of sites, and it is where " +
     "results that are means of site means, such as a paleomagnetic pole, are stored. " +
     "All sites of this export are put in one location for the study; other locations (e.g. one for each pole) " +
     "can be added to the export as additional rows.\n\n" +
-    "Enter its name (for example the study area) and click OK. " +
-    `Cancel or an empty name uses "${defaultName}".`, defaultName);
-  return (answer === null || answer.trim() === "") ? defaultName : answer.trim();
+    "Enter its name (for example the study area, a formation or a section, as named in the publication) " +
+    "and click OK. Cancel stops the export.";
+  let answer = prompt(question, "");
+  while (answer !== null && answer.trim() === "") {
+    answer = prompt("The location needs a name. Enter one, or cancel to stop the export.\n\n" + question, "");
+  }
+  return answer === null ? null : answer.trim();
 }
 
 // Returns the row of the study location from its specimens: latitude and longitude bounds (longitudes 0-360,

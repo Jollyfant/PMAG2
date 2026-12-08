@@ -1370,7 +1370,11 @@ function convert_MAGIC() {
   let siteOf = getMagicSiteNaming(exportSpecimens.map(x => x.sample || x.name));
 
   // One location for the study, which every site belongs to
-  const locationName = getMagicLocationName("Study area");
+  const locationName = getMagicLocationName();
+  if(locationName === null) {
+    notify("warning", "The MagIC export was stopped: no location name was entered.");
+    return;
+  }
 
   let sitesMap = {};
   let samplesMap = {};
