@@ -1538,10 +1538,12 @@ function convert_MAGIC() {
       specimen.sample || specimen.name;
 
     let type = specimenTypes.get(specimen);
-    let protocol = getMagicProtocols(specimen, type).join(":");
+    let protocols = getMagicProtocols(specimen, type);
+    let protocol = protocols.join(":");
 
-    // The measurements of a specimen are one experiment (numbered if a specimen name is loaded more than once)
-    let experiment = specimen.name + "_" + protocol;
+    // The measurements of a specimen are one experiment (numbered if a specimen name is loaded more than once).
+    // The name joins the protocols with "_": MagIC reads a ":" in specimens.experiments as a list delimiter
+    let experiment = specimen.name + "_" + protocols.join("_");
     experiments[experiment] = (experiments[experiment] || 0) + 1;
     if(experiments[experiment] > 1) {
       experiment += "_" + experiments[experiment];
