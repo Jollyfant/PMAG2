@@ -404,6 +404,16 @@ function importMagic(file) {
     return value;
   }
 
+  function firstNumber() {
+    // Returns the first argument that is a non-empty number, or null
+    for(var i = 0; i < arguments.length; i++) {
+      var value = arguments[i];
+      if(value === undefined || value === null || String(value).trim() === "") continue;
+      if(!isNaN(value)) return Number(value);
+    }
+    return null;
+  }
+
   function CSV2Object(header, x) {
     var object = new Object();
     var parameters = x.split(/\t/);
@@ -414,7 +424,7 @@ function importMagic(file) {
   }
 
   const MAGIC_TABLE_DELIMITER = ">>>>>>>>>>";
-  const TABLES_REQUIRED = new Array("contribution", "sites", "samples", "specimens", "measurements");
+  const TABLES_REQUIRED = new Array("sites", "samples", "specimens", "measurements");
 
   var tables = file.data.split(MAGIC_TABLE_DELIMITER);
 
@@ -480,25 +490,27 @@ function importMagic(file) {
           }
           var site = magicSites[sample.site];
 
-          var longitude = Number(site.lon);
-          if(!isNaN(longitude) && longitude > 180) longitude -= 360;
-          var latitude = Number(site.lat);
-          if(!isNaN(latitude) && latitude > 90) latitude -= 180;
+          var longitude = firstNumber(site.lon);
+          if(longitude !== null && longitude > 180) longitude -= 360;
+          var latitude = firstNumber(site.lat);
+          if(latitude !== null && latitude > 90) latitude -= 180;
           latitude = NaNTo(latitude, null);
           longitude = NaNTo(longitude, null);
 
-          var age = Number(site["age"]);
-          var ageLow = Number(site["age_low"]);
-          var ageHigh = Number(site["age_high"]);
-          var sigma = Number(site["age_sigma"]);
-          if(isNaN(ageLow) && !isNaN(sigma)) ageLow = age - sigma;
-          if(isNaN(ageHigh) && !isNaN(sigma)) ageHigh = age + sigma;
+          var age = firstNumber(site["age"]);
+          var ageLow = firstNumber(site["age_low"]);
+          var ageHigh = firstNumber(site["age_high"]);
+          var sigma = firstNumber(site["age_sigma"]);
+          if(ageLow === null && sigma !== null && age !== null) ageLow = age - sigma;
+          if(ageHigh === null && sigma !== null && age !== null) ageHigh = age + sigma;
           age = NaNTo(age, null);
           ageLow = NaNTo(ageLow, null);
           ageHigh = NaNTo(ageHigh, null);
 
-          var level = NaNTo(sample.level, null);
-          var volume = NaNTo(object.volume, 1E-5);
+          // Stratigraphic level: sample height, then site height, then "level" from old PMAG2 exports
+          var level = firstNumber(sample.height, site.height, sample.level);
+          // Specimen volume in m³, or null when not given
+          var volume = Number(object.volume) > 0 ? Number(object.volume) : null;
 
           // MagIC dip is the plunge of the specimen X-axis: coreDip = dip + 90.
           // A missing dip gives coreDip 90 and a missing azimuth 0: geographic = specimen coordinates.
@@ -517,7 +529,7 @@ function importMagic(file) {
             "version": __VERSION__,
             "minStep": Number(object["meas_step_min"]),
             "maxStep": Number(object["meas_step_max"]),
-            "anchored": methods.includes("DE-BFL-A"),
+            "anchored": methods.includes("DE-BFL-A") || (methods.includes("DE-BFP") && object["dir_mad_anc"] !== undefined && object["dir_mad_anc"] !== ""),
             "type":
               (methods.includes("DE-BFP") || methods.includes("DE-BFP-G"))
                 ? "TAU3"
@@ -536,8 +548,8 @@ function importMagic(file) {
             "ageMax": ageHigh,
             "lithology": null,
             "name": object.specimen,
-            "volume": 1E6 * volume,
-            "beddingStrike": Number(sample["bed_dip_direction"]) - 90 || 0,
+            "volume": volume === null ? null : 1E6 * volume,
+            "beddingStrike": roundToPrecisionOf(((Number(sample["bed_dip_direction"]) - 90) % 360 + 360) % 360, sample["bed_dip_direction"]) || 0,
             "beddingDip": Number(sample["bed_dip"]) || 0,
             "coreAzimuth": Number(sample["azimuth"]) || 0,
             "coreDip": roundToPrecisionOf(dip + 90, dip),
@@ -572,9 +584,21 @@ function importMagic(file) {
             return;
           }
 
-          var intensity = 1E6 * object["magn_moment"] / (specimen.volume / 1E5);
+          // Intensity in μA/m from magn_volume (A/m), or from magn_moment (Am²) and the volume in cc (10 cc when not given)
+          if(object["magn_volume"] !== undefined && object["magn_volume"] !== "") {
+            var intensity = 1E6 * Number(object["magn_volume"]);
+          } else {
+            if(specimen.volume === null) {
+              specimen.volume = 10;
+              specimen.volumeAssumed = true;
+            }
+            var intensity = 1E12 * Number(object["magn_moment"]) / specimen.volume;
+          }
           var coordinates = new Direction(object["dir_dec"], object["dir_inc"], intensity).toCartesian();
-          specimen.steps.push(new Measurement(step.toString(), coordinates, null));
+          var measurement = new Measurement(step.toString(), coordinates, null);
+          // Steps of quality b were hidden (excluded) in Paleomagnetism.org
+          if(object["quality"] === "b") measurement.visible = false;
+          specimen.steps.push(measurement);
           specimen.demagnetizationType = demagnetizationType;
         });
 
@@ -597,13 +621,13 @@ function importMagic(file) {
     // Mark which steps fall within the interpreted range
     specimen.steps.forEach(function(step) {
       step.selected = (!isNaN(specimen.minStep) && !isNaN(specimen.maxStep))
-        ? (specimen.minStep <= step.step && step.step <= specimen.maxStep)
+        ? (step.visible && specimen.minStep <= step.step && step.step <= specimen.maxStep)
         : false;
     });
 
     var selectedSteps = specimen.steps.filter(s => s.selected);
 
-    if(selectedSteps.length >= 2) {
+    if(selectedSteps.length >= 2 && specimen.type !== null) {
       try {
         var options = {
           "type": specimen.type,
@@ -2515,6 +2539,7 @@ function importCryoThing(sitFile, meaFile) {
       "sample": specimenName,
       "name": specimenName,
       "volume": volume,                   // cm³
+      "volumeAssumed": !(Number(parts[6]) > 0), // moments were divided by the default volume
       "beddingStrike": beddingStrike,
       "beddingDip": beddingDip,
       "coreAzimuth": coreAzimuth,
