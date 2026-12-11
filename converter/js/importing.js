@@ -1818,19 +1818,24 @@ function importBCN2G(file) {
   var sampleName = lines[2].slice(5, 12).replace(/\0/g, "");
   var sampleVolume = Number(lines[2].slice(14, 16));
 
+  // Header fields are NUL-terminated strings: bytes after the terminator can hold
+  // leftovers of an earlier value, so read each field up to its first NUL (or space)
+  var field = function(a, b) {
+    return Number(lines[2].slice(a, b).replace(/^[\0 ]+/, "").split(/[\0 ]/)[0]);
+  }
+
   // Core and bedding parameters
-  var coreAzimuth = Number(lines[2].slice(101, 104).replace(/\0/g, ""));
-  var coreDip = Number(lines[2].slice(106,108).replace(/\0/g, ""));
-  var beddingStrike = (Number(lines[2].slice(110, 113).replace(/\0/g, "")) + 270) % 360;
-  var beddingDip = Number(lines[2].slice(115, 117).replace(/\0/g, ""));
+  var coreAzimuth = field(101, 106);
+  var coreDip = field(106, 110);
+  var beddingDipDirection = field(110, 115);
+  var beddingDip = field(115, 119);
 
   // This value indicates the declination correction that needs to be applied
-  var declinationCorrection = Number(lines[2].slice(132, 136).replace(/\0/, ""))
+  var declinationCorrection = field(132, 137) || 0;
 
-  // Add declination correction (magnetic) to the sample azimuth (confirm with Elizabeth)
-  if(declinationCorrection) {
-    coreAzimuth += declinationCorrection;
-  }
+  // Add declination correction (magnetic) to the sample azimuth and to the bedding
+  coreAzimuth += declinationCorrection;
+  var beddingStrike = (beddingDipDirection + declinationCorrection + 270) % 360;
 
   // Overturned bit flag is set: subtract 180 from the dip
   if(lines[2].charCodeAt(119) === 1) {
