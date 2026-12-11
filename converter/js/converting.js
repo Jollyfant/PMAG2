@@ -40,6 +40,13 @@ function normalizeDec(dec) {
   return value % 360;
 }
 
+// The name that identifies a specimen in a lab format: the specimen name, or the sample name when the
+// specimen has none. (The sample of a specimen read from MagIC is its MagIC sample, which several
+// specimens can share.)
+function getWriterSpecimenName(specimen) {
+  return String(specimen.name || specimen.sample || "");
+}
+
 function safeFileBase(specimen, index) {
   const baseName = (specimen.name || specimen.sample || `specimen_${sIndex + 1}`);
   const safeBase = baseName.replace(/[^a-z0-9_\-]/gi, "_");
@@ -108,7 +115,8 @@ function convert_UTRECHT() {
   let content = "";
   content += "\n"; // top header
   specimens.forEach(function(specimen) {
-    const { sample, volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const { volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
     
     // Header
     content += `"${sample}",,${coreAzimuth},${coreDip},${volume},${beddingStrike},${beddingDip}\n`;
@@ -153,7 +161,8 @@ function convert_HELSINKI() {
 
   downloadPerSpecimenText(specimens, ".csv", "_converted_to_helsinki", function(specimen) {
     let content = "";
-    const { sample, volume, coreAzimuth, coreDip, demagnetizationType, steps } = specimen;
+    const { volume, coreAzimuth, coreDip, demagnetizationType, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     // ---- Header (first 12 lines, mostly placeholders except a few fields) ----
     // We'll reconstruct enough to make it a valid Helsinki file
@@ -202,7 +211,8 @@ function convert_HELSINKIBLOCK() {
 
   downloadPerSpecimenText(specimens, ".csv", "_converted_to_helsinki_block", function(specimen) {
     let content = "";
-    const { sample, volume, coreAzimuth, coreDip, demagnetizationType, steps } = specimen;
+    const { volume, coreAzimuth, coreDip, demagnetizationType, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     // Reverse transform azimuth back to strike
     const strike = (Number(coreAzimuth) + 90).toFixed(1);
@@ -275,7 +285,7 @@ function convert_RS3() {
 
   specimens.forEach(function(specimen, sIndex) {
 
-    const sample = (specimen.sample || specimen.name || `S${sIndex}`)
+    const sample = (getWriterSpecimenName(specimen) || `S${sIndex}`)
       .toString()
       .substring(0, 8);
 
@@ -422,7 +432,8 @@ function convert_CALTECH() {
 
   downloadPerSpecimenText(specimens, ".txt", "_converted_to_caltech", function(specimen) {
     let content = "";
-    const { sample, volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const { volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     // First line: sample name
     content += sample + "\n";
@@ -501,7 +512,8 @@ function convert_LDGO() {
   let content = "Sample\tStep\tDec\tInc\tInt\tCoreAzimuth\tCoreHade\tBeddingStrike\tBeddingDip\tVolume\n";
 
   specimens.forEach(function(specimen) {
-    const { sample, volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const { volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     // Convert back LDGO-specific values
     const hade = 90 - coreDip;
@@ -543,7 +555,8 @@ function convert_BCN2G() {
   }
 
   downloadPerSpecimenText(specimens, ".dat", "_converted_to_bcn2g", function(specimen) {
-    const { sample, volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const { volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
     let content = "";
 
     const sampleName = (sample || "").padEnd(7, "\0").slice(0, 7);
@@ -585,7 +598,8 @@ function convert_MUNICH() {
 
   downloadPerSpecimenText(specimens, ".dat", "_converted_to_munich", function(specimen) {
     let content = "";
-    const { sample, coreAzimuth, coreDip, beddingStrike, beddingDip, steps } = specimen;
+    const { coreAzimuth, coreDip, beddingStrike, beddingDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     // Convert back hade angle and bedding strike
     const hade = 90 - coreDip;
@@ -615,7 +629,8 @@ function convert_CENIEHREGULAR() {
 
   downloadPerSpecimenText(specimens, ".dat", "_converted_to_ceniehregular", function(specimen) {
     let content = "";
-    const { sample, steps, coreAzimuth, coreDip, beddingStrike, beddingDip, demagnetizationType } = specimen;
+    const { steps, coreAzimuth, coreDip, beddingStrike, beddingDip, demagnetizationType } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     // Header: file format expects "SampleName <tab> AF/TH ..."
     const typeString = demagnetizationType === "alternating" ? "AF" : "TH";
@@ -669,7 +684,8 @@ function convert_CENIEH() {
   downloadPerSpecimenText(specimens, ".dat", "_converted_to_cenieh", function(specimen) {
     let content = "";
     content += "SAMPLE STEP INTENSITY DEC INC .... LEVEL\n";
-    const { sample, steps } = specimen;
+    const { steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     steps.forEach(function(step) {
       // Convert cartesian coords back into direction
@@ -704,7 +720,8 @@ function convert_NGU() {
 
   downloadPerSpecimenText(specimens, ".dat", "_converted_to_ngu", function(specimen) {
     let content = "";
-    const { sample, volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const { volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     // NGU header
     // Remember: NGU uses different conventions:
@@ -742,7 +759,8 @@ function convert_ANGLIA() {
 
   downloadPerSpecimenText(specimens, ".dat", "_converted_to_anglia", function(specimen) {
     let content = "";
-    const { sample, volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const { volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     // Adjust beddingStrike back to Anglia's convention
     const angliaBeddingStrike = (beddingStrike + 90) % 360;
@@ -777,7 +795,8 @@ function convert_OXFORD() {
   downloadPerSpecimenText(specimens, ".dat", "_converted_to_oxford", function(specimen) {
     let content = "";
     content += "Sample ID\tDepth\tTreatment Type\tAF Z\tTemp C\tIRM Gauss\tIntensity\tDeclination: Sample Rotated\tInclination: Sample Rotated\tDeclination: Formation Rotated\tInclination: Formation Rotated\tDeclination: Unrotated\tInclination: Unrotated\tSample Azimiuth\tSample Dip\tFormation Dip Azimuth\tFormation Dip\tMag Dev\tVolume\tX corr\tY corr\tZ corr\tX mean\tY mean\tZ mean\tDrift corrected\tTray corrected\tX drift\tY drift\tZ drift\tX bkg #1\tX bkg #2\tY bkg #1\tY bkg #2\tZ bkg #1\tZ bkg #2\t# MM averaged\tRun #\tSample Timestamp\tTray Timestamp\tOrientation\tX intensity\tY intensity\tZ intensity\tX meter\tY meter\tZ meter\n";
-    const { sample, volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps, demagnetizationType } = specimen;
+    const { volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps, demagnetizationType } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     steps.forEach(function(step) {
       const intensity = Math.sqrt(step.x**2 + step.y**2 + step.z**2) * volume / 1E6; // reverse uAm/m -> original units
@@ -866,7 +885,7 @@ function convert_SOUTHAMPTON() {
 
         const row = makeRow();
 
-        row[0] = specimen.sample || specimen.name || "";
+        row[0] = getWriterSpecimenName(specimen);
 
         row[5] = sampleVolume;
 
@@ -904,7 +923,8 @@ function convert_PALEOMAC() {
   downloadPerSpecimenText(specimens, ".pmd", "_converted_to_paleomac", function(specimen) {
     let content = "";
     content += "\n"; // initial blank line to match import slice(1)
-    const { sample, volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const { volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     // specimen.volume is stored as (m³ × 1E6), so convert back to m³
     const sampleVolumeM3 = volume / 1E6;
@@ -1001,7 +1021,8 @@ function convert_JR6() {
   let content = "";
 
   specimens.forEach(function(specimen) {
-    const { sample, steps, coreAzimuth, coreDip, beddingStrike, beddingDip, volume } = specimen;
+    const { steps, coreAzimuth, coreDip, beddingStrike, beddingDip, volume } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     function formatJR6Component(value) {
       return value.toFixed(2).replace(/\.?0+$/, '').padStart(6, ' ');
@@ -1076,7 +1097,8 @@ function convert_JR5() {
 
   downloadPerSpecimenText(specimens, ".jra", "_converted_to_jr5", function(specimen) {
     let content = "";
-    const { sample, volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const { volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     function formatJR5Component(value) {
       return value.toFixed(2).replace(/\.?0+$/, '').padStart(6, ' ');
@@ -1130,7 +1152,8 @@ function convert_BLACKMOUNTAIN() {
 
   downloadPerSpecimenText(specimens, ".xpca", "_converted_to_blackmountain", function(specimen) {
     let content = "";
-    const { sample, volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const { volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     function formatBlackMountainStep(stepValue) {
       const n = Number(stepValue);
@@ -1189,7 +1212,8 @@ function convert_UNKNOWN() {
 
   downloadPerSpecimenText(specimens, ".dms", "_converted_to_unknown", function(specimen) {
     let content = "";
-    const { sample, volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const { volume, beddingStrike, beddingDip, coreAzimuth, coreDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     // Placeholder header for UNKNOWN importer; it skips the first row.
     content += "Sample Step Header Placeholder\n";
@@ -1243,7 +1267,6 @@ function convert_PALEOMAG() {
       let content = "";
 
       const {
-        sample,
         volume,
         beddingStrike,
         beddingDip,
@@ -1252,6 +1275,7 @@ function convert_PALEOMAG() {
         level,
         steps
       } = specimen;
+      const sample = getWriterSpecimenName(specimen);
 
       const exportedLevel = (level == null ? 0 : level);
 
@@ -1748,7 +1772,8 @@ function convert_MONTPELLIER() {
   let content = " Sample Step Intensity Dec Inc Azimuth Plunge Strike Dip\n";
 
   specimens.forEach(function(specimen) {
-    const { sample, coreAzimuth, coreDip, beddingStrike, beddingDip, steps } = specimen;
+    const { coreAzimuth, coreDip, beddingStrike, beddingDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     steps.forEach(function(step) {
       // Convert Cartesian back to direction + intensity
@@ -1782,8 +1807,9 @@ function convert_GTK() {
 
   downloadPerSpecimenText(specimens, ".dat", "_converted_to_gtk", function(specimen) {
     let content = "";
-    const { sample, lithology, latitude, longitude, coreAzimuth, coreDip,
+    const { lithology, latitude, longitude, coreAzimuth, coreDip,
             beddingStrike, beddingDip, volume, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     // === HEADER (must match original GTK format exactly) ===
     // Line 0: instrument/date line
@@ -1917,7 +1943,8 @@ function convert_UNESP() {
   content += "Specimen\t" + demagType + "\n";
 
   specimens.forEach(function(specimen) {
-    const { sample, volume, coreAzimuth, coreDip, beddingStrike, beddingDip, steps } = specimen;
+    const { volume, coreAzimuth, coreDip, beddingStrike, beddingDip, steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     steps.forEach(function(step) {
       // importUNESP scales by 1E6*1E3 = 1E9 and then multiplies file values by that.
@@ -1979,7 +2006,8 @@ function convert_SPINNER() {
   let content = "";
 
   specimens.forEach(function(specimen) {
-    const { sample, steps } = specimen;
+    const { steps } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     // Specimen header (just the sample name on its own line)
     content += `${sample}\n`;
@@ -2021,9 +2049,10 @@ function convert_CRYOTHING() {
 
   specimens.forEach(function(specimen, i) {
     const {
-      sample, volume, coreAzimuth, coreDip,
+      volume, coreAzimuth, coreDip,
       beddingStrike, beddingDip, level, steps
     } = specimen;
+    const sample = getWriterSpecimenName(specimen);
 
     const index     = i + 1;
     const hade      = 90 - coreDip;
@@ -2133,7 +2162,7 @@ function convert_APPLICATIONSAVEOLD() {
 
     return {
       patch: 1.1,
-      name: specimen.sample,
+      name: getWriterSpecimenName(specimen),
       volume: specimen.volume,
       bedStrike: specimen.beddingStrike,
       bedDip: specimen.beddingDip,
