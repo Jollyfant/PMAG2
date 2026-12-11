@@ -99,6 +99,42 @@ function sha256Hex(message) {
   });
 }
 
+function warnOrientationNotWritten(formatName, what, isLost) {
+
+  /*
+   * Function warnOrientationNotWritten
+   * Tells the user, once per export, when the output format cannot hold
+   * the orientation of some specimens, so it is lost on the way back
+   */
+
+  const affected = specimens.filter(isLost).map(x => x.name);
+  if(affected.length === 0) {
+    return;
+  }
+
+  notify("warning", "The " + formatName + " export does not keep " + what + ": it is lost for " + affected.length + " of " + specimens.length + " specimens (" + affected.slice(0, 5).join(", ") + (affected.length > 5 ? ", ..." : "") + ").");
+
+}
+
+function wholeDegrees(value) {
+
+  /*
+   * Function wholeDegrees
+   * An angle rounded to whole degrees, for the four-character orientation fields of AGICO files
+   */
+
+  return String(Math.round(Number(value) || 0));
+
+}
+
+function hasBedding(specimen) {
+  return Number(specimen.beddingDip) !== 0;
+}
+
+function hasOrientation(specimen) {
+  return Number(specimen.coreAzimuth) !== 0 || Number(specimen.coreDip) !== 90 || hasBedding(specimen);
+}
+
 function convert_UTRECHT() {
 
   if (specimens.length === 0) {
@@ -142,14 +178,12 @@ function convert_UTRECHT() {
 }
 
 function convert_HELSINKI() {
-  console.warn(
-    "Helsinki format does not store orientation metadata. " +
-    "bedding orientations will be lost."
-  );
   if (specimens.length === 0) {
     alert("No specimens to export.");
     return;
   }
+
+  warnOrientationNotWritten("Helsinki", "the bedding", hasBedding);
 
   downloadPerSpecimenText(specimens, ".csv", "_converted_to_helsinki", function(specimen) {
     let content = "";
@@ -199,6 +233,8 @@ function convert_HELSINKIBLOCK() {
     alert("No specimens to export.");
     return;
   }
+
+  warnOrientationNotWritten("Helsinki", "the bedding", hasBedding);
 
   downloadPerSpecimenText(specimens, ".csv", "_converted_to_helsinki_block", function(specimen) {
     let content = "";
@@ -279,9 +315,6 @@ function convert_RS3() {
       .toString()
       .substring(0, 8);
 
-    const latitude  = specimen.latitude  != null ? specimen.latitude  : 0;
-    const longitude = specimen.longitude != null ? specimen.longitude : 0;
-
     const internalCoreAzimuth   = Number(specimen.coreAzimuth)   || 0;
     const internalCoreDip       = Number(specimen.coreDip)       || 0;
     const internalBeddingStrike = Number(specimen.beddingStrike) || 0;
@@ -297,18 +330,10 @@ function convert_RS3() {
 
     const steps = Array.isArray(specimen.steps) ? specimen.steps : [];
 
-    // Supported AGICO parameter set
-    const P1 = 12;
-    const P2 = 0;
-    const P3 = 12;
-    const P4 = 90;
-
-    let content = "";
-
-    // ---------------- HEADER LINE ----------------
-    // We build a 122-character fixed-width header to satisfy import slices
-	  content += " ".repeat(120) + "\n";  //adds top header
-    let header = Array(130).fill(" ");
+    // ---------------- HEADER (Remasoft layout) ----------------
+    // Line 1: column names; line 2: the values, left-aligned under them
+    let content = "Name      Site      Latitude  Longitude  Height    Rock           Age  Fm SDec  SInc  BDec  BInc  FDec  FInc  P1 P2 P3 P4 Note\n";
+    let header = Array(128).fill(" ");
 
     function writeAt(str, start) {
       for (let i = 0; i < str.length; i++) {
@@ -316,63 +341,73 @@ function convert_RS3() {
       }
     }
 
-    writeAt(sample.padEnd(8, " "), 0);                // 0–7 sample name
-    writeAt(String(latitude).padStart(4, " "), 21);  // 21–24 latitude
-    writeAt(String(longitude).padStart(4, " "), 31); // 31–34 longitude
-    writeAt(String(agico.coreAzimuth).padStart(3, " "), 74);
-    writeAt(String(agico.coreDip).padStart(3, " "), 79);
-    writeAt(String(agico.beddingStrike).padStart(4, " "), 86);
-    writeAt(String(agico.beddingDip).padStart(3, " "), 92);
+    // One decimal at most, so a value fits its six-character column
+    const angle = x => String(Math.round(10 * Number(x)) / 10);
 
-    writeAt(String(agico.P1).padStart(2, " "), 110);
-    writeAt(String(agico.P2).padStart(2, " "), 113);
-    writeAt(String(agico.P3).padStart(2, " "), 116);
-    writeAt(String(agico.P4).padStart(2, " "), 119);
-
+    writeAt(sample.padEnd(8, " "), 0);               // Name 0-9
+    if (specimen.latitude != null) {
+      writeAt(String(specimen.latitude).slice(0, 9), 20);  // Latitude 20-29
+    }
+    if (specimen.longitude != null) {
+      writeAt(String(specimen.longitude).slice(0, 10), 30); // Longitude 30-40
+    }
+    writeAt(angle(agico.coreAzimuth), 74);           // SDec 74-79
+    writeAt(angle(agico.coreDip), 80);               // SInc 80-85
+    writeAt(angle(agico.beddingStrike), 86);         // BDec 86-91
+    writeAt(angle(agico.beddingDip), 92);            // BInc 92-97
+    writeAt(String(agico.P1), 110);
+    writeAt(String(agico.P2), 113);
+    writeAt(String(agico.P3), 116);
+    writeAt(String(agico.P4), 119);
 
     content += header.join("") + "\n";
 
-    // ---------------- DEMAG LINE ----------------
-    let demagLine = Array(20).fill(" ");
-
+    // Line 3: names of the step columns; the unit of the steps gives their type
     const isThermal = specimen.demagnetizationType === "thermal";
-    const demagText = isThermal ? "C" : "AF";
-
-    for (let i = 0; i < demagText.length; i++) {
-      demagLine[4 + i] = demagText[i];  // slice(4,11) used in import
-    }
-
-    content += demagLine.join("") + "\n";
+    const isAlternating = specimen.demagnetizationType === "alternating";
+    const unit = isThermal ? "\u00B0C" : (isAlternating ? "mT" : " ");
+    content += ("ID Step[" + unit + "]").padEnd(20, " ") + "M[A/m]   Dsp   Isp   Dge   Ige   Dtc   Itc   Dfc   Ifc   Prec    K[e-06 SI] Limit1    Limit2    Note      \n";
 
     // ---------------- STEPS ----------------
-    steps.forEach(function(stepObj, idx) {
-
-      const stepNum = stepObj.step !== undefined ? stepObj.step : (idx + 1);
-
-      // Convert Cartesian → Direction
-      const coords = new Coordinates(stepObj.x, stepObj.y, stepObj.z);
-      const dir = coords.toVector(Direction);
-
-      const intensity = dir.length / 1E6;  // back to A/m
-      const declination = dir.dec;
-      const inclination = dir.inc;
-      const a95 = stepObj.error || 0;
-
-      let line = Array(120).fill(" ");
-
-      function writeStep(str, start) {
-        for (let i = 0; i < str.length; i++) {
-          line[start + i] = str[i];
+    // ID (N: NRM, T: thermal, A: alternating field, M: not stated), step, moment in A/m
+    // right-aligned at column 27, then six-character columns of directions
+    function rs3Number(value, width) {
+      for (let digits = 7; digits > 2; digits--) {
+        const str = value.toPrecision(digits);
+        if (!str.includes("e") && str.length <= width) {
+          return str;
         }
       }
-	    const stepStr = String(Math.round(Number(stepNum)));  // convert step whole number, else it won't fit in the character box
-      writeStep(stepStr.padStart(3, " "), 3);		       // 3–5
-      writeStep(intensity.toExponential(6), 15);             // 15–27
-      writeStep(declination.toFixed(1).padStart(5, " "), 28); // 28–32
-      writeStep(inclination.toFixed(1).padStart(5, " "), 34); // 34–38
-      writeStep(String(a95).padStart(3, " "), 77);            // 77–79
+      return value.toExponential(3);
+    }
 
-      content += line.join("") + "\n";
+    steps.forEach(function(stepObj, idx) {
+
+      const label = String(stepObj.step !== undefined ? stepObj.step : idx);
+      let stepValue = parseFloat(label.replace(/^[A-Za-z]+\s*/, ""));
+      if (isNaN(stepValue)) {
+        stepValue = 0;
+      }
+      const id = (/^NRM$/i.test(label) || stepValue === 0) ? "N" : (isThermal ? "T" : (isAlternating ? "A" : "M"));
+
+      // Specimen, geographic and tilt-corrected directions
+      const coords = new Coordinates(stepObj.x, stepObj.y, stepObj.z);
+      const dir = coords.toVector(Direction);
+      const geographic = coords.rotateTo(internalCoreAzimuth, internalCoreDip);
+      const geo = geographic.toVector(Direction);
+      const tilt = geographic.correctBedding(internalBeddingStrike, internalBeddingDip).toVector(Direction);
+
+      const intensity = dir.length / 1E6;  // back to A/m
+      const a95 = Number(stepObj.error) || 0;
+
+      let line = id.padEnd(3, " ") + String(stepValue).padEnd(12, " ");
+      line = line.padEnd(27 - rs3Number(intensity, 12).length, " ") + rs3Number(intensity, 12);
+      [dir.dec, dir.inc, geo.dec, geo.inc, tilt.dec, tilt.inc].forEach(function(x) {
+        line += x.toFixed(1).padStart(6, " ");
+      });
+      line += " ".repeat(12) + a95.toFixed(1).padStart(6, " ");
+
+      content += line + "\n";
     });
 
     // ---------------- EXPORT ----------------
@@ -450,7 +485,9 @@ function convert_CALTECH() {
       const dir = stepToDirection(step);
 
       const intensity = (dir.length / 1e9).toExponential(3).padStart(8, " "); // back to emu/cm^3
-      const a95 = step.error ? step.error.toString().padStart(5, " ") : "     ";
+      // The error angle field is five characters wide: one decimal keeps 0-180 within it
+      // (e.g. 117.48 would shift the declination and inclination that follow)
+      const a95 = step.error ? Number(step.error).toFixed(1).padStart(5, " ") : "     ";
       const dec = dir.dec.toFixed(1).padStart(5, " ");
       const inc = dir.inc.toFixed(1).padStart(5, " ");
 
@@ -548,16 +585,26 @@ function convert_BCN2G() {
 
     const sampleName = (sample || "").padEnd(7, "\0").slice(0, 7);
     const volStr = String(Math.round(Number(volume) || 10)).padStart(2, "0");//volume needs to to fit in slice(14, 16))
-    const coreAzStr = String(Math.round(Number(coreAzimuth) || 0)).padStart(3, "0");
-    const coreDipStr = String(Math.round(Number(coreDip) || 0)).padStart(2, "0");
-    const bedStrikeStr = String(Math.round(((Number(beddingStrike) || 0) + 90) % 360)).padStart(3, "0");
-    const bedDipStr = String(Math.round(Number(beddingDip) || 0)).padStart(2, "0");
+
+    // 2G header fields are NUL-terminated strings at fixed offsets: a value is written
+    // with one decimal where it fits the field, otherwise rounded
+    function headerField(value, width) {
+      let str = String(Math.round(10 * value) / 10);
+      if(str.length > width) {
+        str = String(Math.round(value));
+      }
+      return str.padEnd(width, "\0");
+    }
 
     // BCN2G importer expects a nested STX/ETX block structure.
     // We add two leading delimiter-separated blocks before the actual header,
     // then put each step in its own STX-delimited block.
+    // Offsets 101-105 core azimuth, 106-109 core dip, 110-114 bedding dip direction,
+    // 115-118 bedding dip, 132-136 declination correction (none: the azimuth is written corrected)
     let header = "#####".padEnd(5, "\0") + sampleName + "\0\0" + volStr + "\0".repeat(85);
-    header += coreAzStr + "\0" + "\0" + coreDipStr + "\0\0" + bedStrikeStr + "\0\0" + bedDipStr + "\0\0" + "\0" + "\0".repeat(12) + "0000";
+    header += headerField(Number(coreAzimuth) || 0, 5) + headerField(Number(coreDip) || 0, 4);
+    header += headerField(((Number(beddingStrike) || 0) + 90) % 360, 5) + headerField(Number(beddingDip) || 0, 4);
+    header += "\0".repeat(13) + "0".padEnd(5, "\0");
 
     content += "\u0002\u0000\u0000\u0002\u0000\u0002" + header;
 
@@ -665,6 +712,8 @@ function convert_CENIEH() {
     alert("No specimens to export.");
     return;
   }
+
+  warnOrientationNotWritten("Cenieh", "the core orientation or the bedding", hasOrientation);
 
   downloadPerSpecimenText(specimens, ".dat", "_converted_to_cenieh", function(specimen) {
     let content = "";
@@ -1013,11 +1062,11 @@ function convert_JR6() {
       const y = step.y / 1e6;
       const z = step.z / 1e6;
 
-      // Determine exponent (power of 10)
+      // Determine exponent (power of 10): the largest component has two digits before the decimal point
       let exp = 0;
       let maxComp = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
       if (maxComp !== 0) {
-        exp = Math.floor(Math.log10(maxComp));
+        exp = Math.floor(Math.log10(maxComp)) - 1;
       }
       const scale = Math.pow(10, exp);
       const X = formatJR6Component(x / scale);
@@ -1026,14 +1075,16 @@ function convert_JR6() {
 
       const stepStr = step.step.toString().padEnd(8, ' ');
       const sampleStr = sample.padEnd(10, ' ');
-      const coreAzStr = coreAzimuth.toString().padStart(4, ' ');
+      // The orientation fields are four characters wide and hold whole degrees: a value
+      // with decimals (e.g. 123.45) would shift the rest of the line
+      const coreAzStr = wholeDegrees(coreAzimuth).padStart(4, ' ');
       // When P2=0, importer does: coreDip = 90 - coreDip. So we export the inverse.
-      const exportCoreDip = 90 - coreDip;
-      const coreDipStr = exportCoreDip.toString().padStart(4, ' ');
+      const exportCoreDip = 90 - Number(coreDip);
+      const coreDipStr = wholeDegrees(exportCoreDip).padStart(4, ' ');
       // When P4=0, importer does: beddingStrike = beddingStrike - 90. So we export the inverse.
-      const exportBeddingStrike = (beddingStrike + 90) % 360;
-      const beddingStrikeStr = exportBeddingStrike.toString().padStart(4, ' ');
-      const beddingDipStr = beddingDip.toString().padStart(4, ' ');
+      const exportBeddingStrike = (Number(beddingStrike) + 90) % 360;
+      const beddingStrikeStr = wholeDegrees(exportBeddingStrike).padStart(4, ' ');
+      const beddingDipStr = wholeDegrees(beddingDip).padStart(4, ' ');
       const a95Str = step.error ? step.error.toFixed(0).padStart(4, ' ') : '   0';
       
       // Supported AGICO parameter set
@@ -1042,12 +1093,12 @@ function convert_JR6() {
       const P3 = String(12).padStart(3, ' ');
       const P4 = String(0).padStart(3, ' ');
 
-      // Fixed-width layout (must match importer slices):
+      // Fixed-width layout of AGICO .jr6 files (must match importer slices):
       // 0-9: sampleStr (10), 10-17: stepStr (8), 18-23: X (6), 24-29: Y (6), 30-35: Z (6),
-      // 36-39: exp (4), 40-43: coreAz (4), 44-47: coreDip (4), 48-51: beddingStrike (4),
-      // 52-55: (4 spaces), 56-59: beddingDip (4), 60-63: (4 spaces), 64-66: P1, 67: space,
-      // 68-70: P2, 71-73: P3, 74-76: P4, 77-80: a95
-      content += `${sampleStr}${stepStr}${X}${Y}${Z}${exp.toString().padStart(4, ' ')}${coreAzStr}${coreDipStr}${beddingStrikeStr}    ${beddingDipStr}    ${P1} ${P2}${P3}${P4}${a95Str}\n`;
+      // 36-39: exp (4), 40-43: coreAz (4), 44-47: coreDip (4), 48-51: bedding dip direction (4),
+      // 52-55: beddingDip (4), 56-63: fold axis (2 x 4), 64-66: P1, 67-69: P2, 70-72: P3,
+      // 73-75: P4, 76-79: a95
+      content += `${sampleStr}${stepStr}${X}${Y}${Z}${exp.toString().padStart(4, ' ')}${coreAzStr}${coreDipStr}${beddingStrikeStr}${beddingDipStr}   0   0${P1}${P2}${P3}${P4}${a95Str}\n`;
     });
   });
 
@@ -1084,7 +1135,8 @@ function convert_JR5() {
 
     steps.forEach(function(step) {
       const maxComp = Math.max(Math.abs(step.x), Math.abs(step.y), Math.abs(step.z), 1e-12);
-      const exp = Math.floor(Math.log10(maxComp)) - 6;
+      // The largest component has two digits before the decimal point
+      const exp = Math.floor(Math.log10(maxComp)) - 7;
       const factor = 1E6 * Math.pow(10, exp);
 
       const x = step.x / factor;
@@ -1101,7 +1153,8 @@ function convert_JR5() {
       // 40-43: coreAzimuth
       // 44-47: coreDip
       // 48-51: beddingStrike
-      // 56-59: beddingDip
+      // 52-55: beddingDip
+      // 56-63: fold axis
       content +=
         sample.padEnd(10) +
         String(step.step).padEnd(8) +
@@ -1109,11 +1162,11 @@ function convert_JR5() {
         formatJR5Component(y) +
         formatJR5Component(z) +
         String(exp).padStart(4) +
-        String(coreAzimuth).padStart(4) +
-        String(coreDip).padStart(4) +
-        String(beddingStrike).padStart(4) +
-        "    " + // blank space for 52-55
-        String(beddingDip).padStart(4) +
+        wholeDegrees(coreAzimuth).padStart(4) +
+        wholeDegrees(coreDip).padStart(4) +
+        wholeDegrees(beddingStrike).padStart(4) +
+        wholeDegrees(beddingDip).padStart(4) +
+        "   0   0" +
         "\n";
     });
 
@@ -1723,10 +1776,11 @@ function convert_RENNES() {
 
 	  const dec = v.dec;
 	  const inc = v.inc;
-	  const intensity = v.length / 1E5;
+      // A/m (from microA/m) and Am2 (A/m x volume in cm3 x 1E-6), as importRennes reads them
+	  const intensity = v.length / 1E6;
+      const moment = intensity * Number(volume) * 1E-6;
 
-
-      content += ` ${stepNum} D  0  ${intensity}   --   ${dec}   ${inc}   0   0   0   0   0  C1   0\n`;
+      content += ` ${stepNum} D  ${moment.toExponential(4)}  ${intensity.toExponential(4)}   --   ${dec}   ${inc}   0   0   0   0   0  C1   0\n`;
     });
 
     const baseName = (specimen.name || specimen.sample || `specimen_${sIndex + 1}`);
@@ -1841,8 +1895,8 @@ function convert_GTK() {
     steps.forEach(step => {
       let specimenCoords = stepToCoordinates(step);
 
-      // Use the canonical COL direction directly
-      let geographicDir = stepToDirection(step);
+      // Dec and Inc columns hold the geographic direction
+      let geographicDir = specimenCoords.rotateTo(coreAzimuth, coreDip).toVector(Direction);
 
       // GTK specimen-frame components
       let xkomp = specimenCoords.y / 1E3;
@@ -1874,18 +1928,40 @@ function convert_GTK() {
       // [72:79] Zkomp (7 chars)
 
       // helper function to format GTK components with 4 decimal places, max 7 chars, right-justified because gtk works with such small values, rounding errors occur very quickly
-      function gtkFormat(value) {
-        return value.toFixed(4).slice(0, 7).padStart(7);
-}
+      // Keep as many significant digits (up to five) as fit the fixed-width field: cutting a
+      // longer number to the field width changes its value. Small values (weak specimens)
+      // keep more digits in exponent notation (e.g. -7.2e-4 rather than -7e-4)
+      function gtkFormat(value, width = 7) {
+        for(let digits = 5; digits > 0; digits--) {
+          let str = value.toPrecision(digits);
+          if(str.length <= width) {
+            return str.padStart(width);
+          }
+          str = value.toExponential(digits - 1);
+          if(str.length <= width) {
+            return str.padStart(width);
+          }
+        }
+        return value.toExponential(0).padStart(width);
+      }
+
+      // The step field is four characters wide: "25.00" is written as "25", "AF 40" as "40"
+      // (the AF or TH heading gives the type), and a longer label is cut so the line keeps its layout
+      let stepValue = parseFloat(String(step.step).replace(/^[A-Za-z]+\s*/, ""));
+      let stepLabel = isNaN(stepValue) ? String(step.step).trim() : String(stepValue);
+      if(!isNaN(stepValue) && stepLabel.length > 4) {
+        stepLabel = String(Math.round(stepValue));
+      }
+      stepLabel = stepLabel.slice(0, 4);
 
       let line =
-        step.step.toString().padStart(4) +              // [0:4]  step
+        stepLabel.padStart(4) +              // [0:4]  step
         "  " +                                           // [4:6]
         geographicDir.dec.toFixed(2).padStart(6) +                // [6:12] dec
         " " +                                            // [12]
         geographicDir.inc.toFixed(2).padStart(6) +                // [13:19] inc
         "     " +                                        // [19:24]
-        intensity.toFixed(3).padStart(6) +              // [24:30] intensity
+        gtkFormat(intensity, 6) +              // [24:30] intensity
         sus.toFixed(0).padStart(9) +                    // [30:39] sus
         t63.toFixed(2).padStart(7) +                    // [39:46] t63
         "    " +                                         // [46:50]
@@ -1975,6 +2051,8 @@ function convert_SPINNER() {
     alert("No specimens to export.");
     return;
   }
+
+  warnOrientationNotWritten("Spinner", "the core orientation or the bedding", hasOrientation);
 
   let content = "";
 
