@@ -987,7 +987,7 @@ function importJR5(file) {
       coreAzimuth = Number(line.slice(40, 44));
       coreDip = Number(line.slice(44, 48));
       beddingStrike = Number(line.slice(48, 52));
-      beddingDip = Number(line.slice(56, 60));
+      beddingDip = Number(line.slice(52, 56));
 
       var coordinates = new Coordinates(x * exp, y * exp, z * exp);
 
@@ -1040,16 +1040,23 @@ function importJR6(file) {
     var coreAzimuth = Number(line.slice(40, 44));
     var coreDip = Number(line.slice(44, 48));
     var beddingStrike = Number(line.slice(48, 52));
-    var beddingDip = Number(line.slice(56, 60));
+    var beddingDip = Number(line.slice(52, 56));
     var a95 = Number(line.slice(76, 80));
-    var coordinates = new Coordinates(x * exp, y * exp, z * exp);
 
     var P1 = Number(line.slice(64, 67));
-    var P2 = Number(line.slice(68, 71));
-    var P3 = Number(line.slice(71, 74));
-    var P4 = Number(line.slice(74, 77));
+    var P2 = Number(line.slice(67, 70));
+    var P3 = Number(line.slice(70, 73));
+    var P4 = Number(line.slice(73, 76));
     // Convert AGICO orientations
     orientations = convertAgico(P1, P2, P3, P4, coreAzimuth, coreDip, beddingStrike, beddingDip);
+
+    // Specimen coordinates referred to the 12 o'clock line
+    var rotation = orientations.declinationRotation * RADIANS;
+    var coordinates = new Coordinates(
+      exp * (x * Math.cos(rotation) - y * Math.sin(rotation)),
+      exp * (x * Math.sin(rotation) + y * Math.cos(rotation)),
+      exp * z
+    );
 
     if(!specimenSortObject.hasOwnProperty(sampleName)) {
       specimenSortObject[sampleName] = {
@@ -1096,17 +1103,26 @@ function convertAgico(P1, P2, P3, P4, coreAzimuth, coreDip, beddingStrike, beddi
    * function convertAgico
    * Converts AGICO orientation parameters to paleomagnetism.org parameters.
    *
-   * P1 P2 P3 P4
-   * 12 00 12 90 
-   * P1 means arrow is measured point to inside core (is fine)
-   * P2 0 Means dip of frontal side is measured (i.e. hade) (90 when horizontal)
-   * P3 Means measured in field (is fine)
-   * P4 90 means strike (RHR) and dip are measured.. same convention
+   * P1 P2 P3 P4 (Remasoft manual)
+   * P1 clock position (12, 3, 6, 9) of the fiducial mark, which is the X axis of the specimen coordinates
+   * P2 0 Means dip of frontal side is measured (i.e. hade) (90 when horizontal); 90 plunge of the core axis
+   * P3 clock position (12, 3, 6, 9) of the direction whose azimuth is measured in the field
+   * P4 90 means strike (RHR) and dip are measured.. same convention; 0 dip direction and dip
+   *
+   * The core azimuth returned is that of the 12 o'clock line. Declinations in specimen
+   * coordinates refer to the fiducial mark and are rotated by declinationRotation degrees.
    */
 
-  if(P1 !== 12) {
-    throw("P1 parameter " + P1 + " not supported. Only the value {12} is supported.");
+  if(![12, 3, 6, 9].includes(P1)) {
+    throw("P1 parameter " + P1 + " not supported. Only the values {12, 3, 6, 9} are supported.");
   }
+
+  if(![12, 3, 6, 9].includes(P3)) {
+    throw("P3 parameter " + P3 + " not supported. Only the values {12, 3, 6, 9} are supported.");
+  }
+
+  // Azimuth of the 12 o'clock line from that of the measured direction
+  coreAzimuth = (coreAzimuth - 30 * P3 + 720) % 360;
 
   // Is measuring 
   if(P2 === 0) {
@@ -1115,10 +1131,6 @@ function convertAgico(P1, P2, P3, P4, coreAzimuth, coreDip, beddingStrike, beddi
     coreDip = coreDip;
   } else {
     throw("P2 parameter not supported. Only the values {0, 90} are supported.");
-  }
-
-  if(P3 !== 12) {
-    throw("P3 parameter " + P3 + " not supported. Only the value {12} is supported.");
   }
 
   // P4 90 means RHR.. otherwise dip direction so take - 90
@@ -1134,7 +1146,8 @@ function convertAgico(P1, P2, P3, P4, coreAzimuth, coreDip, beddingStrike, beddi
     "coreAzimuth": coreAzimuth,
     "coreDip": coreDip,
     "beddingStrike": beddingStrike,
-    "beddingDip": beddingDip
+    "beddingDip": beddingDip,
+    "declinationRotation": (30 * P1) % 360
   }
 
 }
@@ -1158,9 +1171,15 @@ function importRS3(file) {
   var demagnetizationText = lines[1].slice(4, 11);
   var demagnetizationType = demagnetizationText.includes("C") ? "thermal" : "alternating";
 
+  // Remasoft files start with a line of column names. Files written by the RS3 export of
+  // earlier versions of this application start with a blank line and place the values at
+  // other columns: latitude 21, longitude 31, SDec 74, SInc 79
+  var remasoftLayout = /^\uFEFF?Name\s/.test(file.data);
+
   // Extract latitude, longitude
-  var latitude = Number(header.slice(21, 25).trim()) || null;
-  var longitude = Number(header.slice(31, 35).trim()) || null;
+  // Remasoft columns: Latitude 20-29, Longitude 30-40
+  var latitude = Number((remasoftLayout ? header.slice(20, 30) : header.slice(21, 31)).trim()) || null;
+  var longitude = Number((remasoftLayout ? header.slice(30, 41) : header.slice(31, 41)).trim()) || null;
 
   // Orientation parameters
   let P1 = Number(header.slice(110, 112));
@@ -1169,22 +1188,26 @@ function importRS3(file) {
   let P4 = Number(header.slice(119, 121));
 
   // Core parameters (dip = hade)
-  var coreAzimuth = Number(header.slice(74, 77).trim())
-  var coreDip = Number(header.slice(79, 82).trim());
+  // Each value over the full width of its Remasoft column: SDec 74-79, SInc 80-85, BDec 86-91, BInc 92-97
+  var coreAzimuth = Number(header.slice(74, remasoftLayout ? 80 : 79).trim());
+  var coreDip = Number(header.slice(remasoftLayout ? 80 : 79, 86).trim());
 
   // Bedding parameters
-  var beddingStrike = Number(header.slice(86, 90).trim());
-  var beddingDip = Number(header.slice(92, 95).trim());
+  var beddingStrike = Number(header.slice(86, 92).trim());
+  var beddingDip = Number(header.slice(92, 98).trim());
 
   var orientations = convertAgico(P1, P2, P3, P4, coreAzimuth, coreDip, beddingStrike, beddingDip);
 
-  // Go over each demagnetization step
-  var steps = lines.slice(2).map(function(line) {
+  // Go over each demagnetization step: rows of stored interpretations (ID C or G) are not steps
+  var steps = lines.slice(2).filter(function(line) {
+    return !/^[CG] /.test(line);
+  }).map(function(line) {
 
-    var step = line.slice(3, 6).trim();
+    // The step label is the first word after the ID (left-aligned at column 3 in Remasoft files)
+    var step = line.slice(2, 27).trim().split(/\s+/)[0];
     // Intensity is in A/m
     var intensity = 1E6 * Number(line.slice(15, 27));
-    var declination = Number(line.slice(28, 33));
+    var declination = Number(line.slice(28, 33)) + orientations.declinationRotation;
     var inclination = Number(line.slice(34, 39));
     var a95 = Number(line.slice(77, 80))
 
