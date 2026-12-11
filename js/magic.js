@@ -3,6 +3,9 @@
 
 const MAGIC_PROTOCOL_CODES = { thermal: "LP-DIR-T", alternating: "LP-DIR-AF" };
 const MAGIC_STEP_CODES = { thermal: "LT-T-Z", alternating: "LT-AF-Z" };
+
+// Method code of a thermal step below 0 °C (e.g. -196 °C, cooling in liquid nitrogen), written as in PmagPy for treat_temp below 273 K
+const MAGIC_LOW_TEMPERATURE_CODE = "LT-LT-Z";
 const MAGIC_STEP_UNITS = { thermal: "K", alternating: "T" };
 
 // treat_temp of the steps without heating (the NRM and alternating field steps), as PmagPy writes it and Demag GUI reads it
@@ -100,13 +103,16 @@ function getMagicDemagnetizationTypes(specimens) {
   return types;
 }
 
-// Returns the first number in a step label (T350, 350C, 20mT, A20): °C or mT.
+// Returns the first number in a step label (T350, 350C, 20mT, A20, -196): °C or mT.
 // The NRM (NRM, an empty label, or a type without a number such as AF) is 0; other labels without a number are NaN.
+// A minus sign is kept only when it starts the label (-196, -196C), so that a hyphen between a type and its
+// number (TT-350) is not read as one.
 function getMagicStepValue(step) {
   const label = String(step).trim();
   const number = label.match(/\d*\.?\d+/);
   if (number === null) return /^(NRM|N|AF|A|TH|T|)$/i.test(label) ? 0 : NaN;
-  return Number(number[0]);
+  const isNegative = /^[-\u2212]\s*$/.test(label.slice(0, number.index));
+  return isNegative ? -Number(number[0]) : Number(number[0]);
 }
 
 // Returns the specimen without the steps whose label gives no treatment (e.g. "nrn", or the Remasoft fit rows
@@ -151,8 +157,8 @@ function getMagicFieldValue(specimen, value) {
 }
 
 // Returns the treatment columns and method codes of a step: LT-NO for the NRM (a step of 0, or a first
-// thermal step at room temperature), LT-T-Z or LT-AF-Z otherwise. The type of the step is the type of its
-// label, or else the type of the specimen.
+// thermal step at room temperature), LT-LT-Z for a thermal step below 0 °C, LT-T-Z or LT-AF-Z otherwise.
+// The type of the step is the type of its label, or else the type of the specimen.
 function getMagicMeasurementTreatment(type, step, index, specimen) {
   const stepType = getMagicStepLabelType(step) || type;
   let value = getMagicStepValue(step);
@@ -165,14 +171,16 @@ function getMagicMeasurementTreatment(type, step, index, specimen) {
 
   if (stepType === "alternating") value = getMagicFieldValue(specimen, value);
 
-  const isNRM = value === 0 || (stepType === "thermal" && index === 0 && value <= 25);
+  const isNRM = value === 0 || (stepType === "thermal" && index === 0 && value > 0 && value <= 25);
+  const isLowTemperature = stepType === "thermal" && value < 0;
+  const stepCode = isNRM ? "LT-NO" : (isLowTemperature ? MAGIC_LOW_TEMPERATURE_CODE : MAGIC_STEP_CODES[stepType]);
 
   return {
     type: stepType,
     value: value,
     treat_temp: (stepType === "thermal" && !isNRM) ? toMagicStep(stepType, value) : MAGIC_UNHEATED_TEMPERATURE,
     treat_ac_field: stepType === "alternating" ? toMagicStep(stepType, value) : 0,
-    method_codes: (isNRM ? "LT-NO" : MAGIC_STEP_CODES[stepType]) + ":" + protocol
+    method_codes: stepCode + ":" + protocol
   };
 }
 
