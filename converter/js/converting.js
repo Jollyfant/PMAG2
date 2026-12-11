@@ -470,12 +470,16 @@ function convert_CALTECH() {
     const rawAzimuth = (coreAzimuth + 90) % 360;   // inverse of +270 % 360
     const rawDip = 90 - coreDip;
 
-    const paramLine = 
-      rawAzimuth.toString().padStart(5, " ") +
-      rawDip.toString().padStart(5, " ") +
-      beddingStrike.toString().padStart(5, " ") +
-      beddingDip.toString().padStart(6, " ") +
-      volume.toString().padStart(6, " ");
+    // As in CIT files (e.g. "        180.0  90.0   0.0   0.0   1.0"): five fields of five characters with one
+    // decimal, starting at columns 8, 14, 20, 26 and 32, where importCaltech reads them
+    const headerField = (value) => (Number(value) || 0).toFixed(1).padStart(5, " ");
+    const paramLine =
+      " ".repeat(8) +
+      headerField(rawAzimuth) + " " +
+      headerField(rawDip) + " " +
+      headerField(beddingStrike) + " " +
+      headerField(beddingDip) + " " +
+      headerField(volume);
     content += paramLine + "\n";
 
     // Now for the steps
@@ -484,7 +488,11 @@ function convert_CALTECH() {
       // Convert back to Direction (dec/inc, intensity).
       const dir = stepToDirection(step);
 
-      const intensity = (dir.length / 1e9).toExponential(3).padStart(8, " "); // back to emu/cm^3
+      // Back to emu/cm^3, in the eight characters importCaltech reads (columns 31-38): four significant
+      // digits where the exponent has one digit (4.900e-7), three where it has two (4.90e-10), as a longer
+      // value would shift the declination and inclination that follow
+      const emu = dir.length / 1e9;
+      const intensity = (emu.toExponential(3).length <= 8 ? emu.toExponential(3) : emu.toExponential(2)).padStart(8, " ");
       // The error angle field is five characters wide: one decimal keeps 0-180 within it
       // (e.g. 117.48 would shift the declination and inclination that follow)
       const a95 = step.error ? Number(step.error).toFixed(1).padStart(5, " ") : "     ";
