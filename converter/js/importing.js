@@ -2673,9 +2673,21 @@ document.addEventListener("DOMContentLoaded", () => {
       })));
       handleCryoThingImport(loadedFiles);
     } else if (typeof window[inputFormatValue] === "function") {
+      // Report a file the importer refuses, rather than failing without a message
+      const failures = [];
+      const nBefore = specimens.length;
       for (const file of files) {
         const text = await file.text();
-        window[inputFormatValue]({ name: file.name, data: text });
+        try {
+          window[inputFormatValue]({ name: file.name, data: text });
+        } catch (error) {
+          failures.push(file.name + ": " + (error && error.message ? error.message : error));
+        }
+      }
+      if (failures.length > 0) {
+        alert("These files could not be imported, so nothing was converted:\n\n" + failures.join("\n"));
+        specimens.splice(nBefore);
+        return;
       }
     } else {
       alert("Unknown input format: " + inputFormatValue);
@@ -2685,9 +2697,16 @@ document.addEventListener("DOMContentLoaded", () => {
     // Export depending on output format
     const selected = outputFormat.value;
     if (typeof window[selected] === "function") {
-	  await window[selected]();  // e.g. convert_UTRECHT()
-      if (alsoColInput && alsoColInput.checked && selected !== "convert_APPLICATIONSAVE") {
-        await convert_APPLICATIONSAVE();
+      // Report an export that fails, rather than failing without a message
+      try {
+        await window[selected]();  // e.g. convert_UTRECHT()
+        if (alsoColInput && alsoColInput.checked && selected !== "convert_APPLICATIONSAVE") {
+          await convert_APPLICATIONSAVE();
+        }
+      } catch (error) {
+        const formatName = outputFormat.options[outputFormat.selectedIndex].text;
+        alert("The export to " + formatName + " failed:\n\n" + (error && error.message ? error.message : error));
+        return;
       }
       fileInput.value = null;
     } else {
