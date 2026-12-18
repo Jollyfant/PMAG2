@@ -341,7 +341,9 @@ function importRennes(file) {
     var latitude = lines[4].split(/\s+/)[2];
     var longitude = lines[4].split(/\s+/)[5];
 
-    // Lazily implement AGICO: may defer call to convertAgico but that does not support P1, P3 yet
+    // Only the AGICO orientation parameters A12_0_3_9 are read (P1 = 12, P2 = 0, P3 = 3, and the bedding as
+    // strike and dip, P4 = 90): convertAgico(12, 0, 3, 90, ...) gives the same core azimuth (SDec - 90) and dip
+    // (90 - SInc) as below. Other parameters could be read with convertAgico.
     if(!lines[9].includes("A12_0_3_9")) {
       throw new Exception("Currently only supporting Agico format 12, 0, 3, 9. The other orientations still need to be implemented for this format.");
     }
