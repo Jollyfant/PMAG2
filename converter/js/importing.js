@@ -208,6 +208,10 @@ function importGTK(file) {
 
   let steps = new Array();
 
+  // Steps whose components do not give the direction in the Dec and Inc columns, within this angle (°)
+  const INCONSISTENCY_TOLERANCE = 1;
+  let inconsistentSteps = new Array();
+
   // Parse data lines
   for(var i = 9; i < lines.length - 1; i++) {
     let line = lines[i];
@@ -224,15 +228,21 @@ function importGTK(file) {
     let coordinates = new Coordinates(x, y, z);
     let dir = coordinates.rotateTo(coreAzimuth, coreDip).toVector(Direction);
 
-    // Verify
-    if(dir.dec.toFixed(0) !== dec.toFixed(0) || dir.inc.toFixed(0) !== inc.toFixed(0)) {
-      setTimeout(function() {
-        notify("warning", "Inconsistency detected in geographic vector component. Check results carefully!")
-      }, 0);
+    // Verify: the geographic direction from the components should be that of the Dec and Inc columns,
+    // within the precision of the components (comparing rounded values flagged steps 0.01° apart)
+    let difference = dir.angle(new Direction(dec, inc));
+    if(!(difference <= INCONSISTENCY_TOLERANCE)) {
+      inconsistentSteps.push(step.trim());
     }
 
     steps.push(new Measurement(step, coordinates, null));
 
+  }
+
+  if(inconsistentSteps.length > 0) {
+    setTimeout(function() {
+      notify("warning", "Inconsistency detected in geographic vector component of " + name + " (more than " + INCONSISTENCY_TOLERANCE + "° from Dec and Inc at step(s) " + inconsistentSteps.join(", ") + "). Check results carefully!");
+    }, 0);
   }
 
   // Add the data to the application
