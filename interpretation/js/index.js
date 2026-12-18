@@ -2159,51 +2159,15 @@ function makeInterpretation(specimen, options) {
     return notify("warning", "This component already exists.");
   }
 
-  // Get the prinicple component
-  var PCA = makeInterpretations(options, selectedSteps, "specimen");
-
-  // Rotate component to geographic coordinates
-  var geoCoordinates = inReferenceCoordinates("geographic", specimen, PCA.component.coordinates);
-  var geoMass = inReferenceCoordinates("geographic", specimen, PCA.component.centerMass);
-
-  // Bug fix when rotating the TAU3 pole may no longer be always negative..
-  if(options.type === "TAU3" && geoCoordinates.z > 0) {
-    geoCoordinates = geoCoordinates.reflect();
-  }
-
-  // Rotate component to tectonic coordinates
-  var tectCoordinates = inReferenceCoordinates("tectonic", specimen, PCA.component.coordinates);
-  var tectMass = inReferenceCoordinates("tectonic", specimen, PCA.component.centerMass);
-
-  // Bug fix when rotating the TAU3 pole may no longer be always negative..
-  if(options.type === "TAU3" && tectCoordinates.z > 0) {
-    tectCoordinates = tectCoordinates.reflect();
-  }
-
-  var comment;
+  // Get the prinicple component in specimen, geographic and tectonic coordinates (js/pca.js)
+  var interpretation = makeComponent(specimen, selectedSteps, {"type": options.type, "anchored": options.anchored, "group": GROUP});
 
   if(document.getElementById("auto-comment").checked) {
-    comment = prompt("Enter a comment for this interpretation.");
-  } else {
-    comment = null
+    interpretation.comment = prompt("Enter a comment for this interpretation.");
   }
 
   // Attach the interpretation to the specimen
-  specimen.interpretations.push({
-    "steps": stepValues,
-    "anchored": options.anchored,
-    "type": options.type,
-    "created": new Date().toISOString(),
-    "group": GROUP,
-    "MAD": PCA.MAD,
-    "intensity": PCA.intensity,
-    "comment": comment,
-    "fitted": false,
-    "specimen": PCA.component,
-    "geographic": {"coordinates": geoCoordinates, "centerMass": geoMass},
-    "tectonic": {"coordinates": tectCoordinates, "centerMass": tectMass},
-    "version": __VERSION__,
-  });
+  specimen.interpretations.push(interpretation);
 
   if(options.refresh === undefined) {
     redrawCharts();

@@ -1,7 +1,7 @@
 /*
  * File js/pca.js
  * Principal component analysis of demagnetization steps, shared by the Interpretation portal
- * and the converter (which re-makes the interpretations stored in imported MagIC files)
+ * and the converter (which re-makes the interpretations stored in imported MagIC and .dir files)
  */
 
 var sortEigenvectors = function(eig) {
@@ -190,5 +190,53 @@ function makeInterpretations(options, selectedSteps, reference) {
     "intensity": intensity,
     "MAD": MAD
   }
+
+}
+
+function makeComponent(specimen, selectedSteps, options) {
+
+  /*
+   * Function makeComponent
+   * Returns the interpretation of the given steps of a specimen: the principal component in specimen,
+   * geographic and tectonic coordinates. Used when an interpretation is made in the portal and when the
+   * interpretations stored in an imported file are re-made (MagIC, the old application's .dir).
+   * options: type (TAU1 or TAU3), anchored, group
+   */
+
+  var PCA = makeInterpretations(options, selectedSteps, "specimen");
+
+  // Rotate component to geographic coordinates
+  var geoCoordinates = inReferenceCoordinates("geographic", specimen, PCA.component.coordinates);
+  var geoMass = inReferenceCoordinates("geographic", specimen, PCA.component.centerMass);
+
+  // Bug fix when rotating the TAU3 pole may no longer be always negative..
+  if(options.type === "TAU3" && geoCoordinates.z > 0) {
+    geoCoordinates = geoCoordinates.reflect();
+  }
+
+  // Rotate component to tectonic coordinates
+  var tectCoordinates = inReferenceCoordinates("tectonic", specimen, PCA.component.coordinates);
+  var tectMass = inReferenceCoordinates("tectonic", specimen, PCA.component.centerMass);
+
+  // Bug fix when rotating the TAU3 pole may no longer be always negative..
+  if(options.type === "TAU3" && tectCoordinates.z > 0) {
+    tectCoordinates = tectCoordinates.reflect();
+  }
+
+  return {
+    "steps": selectedSteps.map(x => x.step),
+    "anchored": options.anchored,
+    "type": options.type,
+    "created": new Date().toISOString(),
+    "group": options.group,
+    "MAD": PCA.MAD,
+    "intensity": PCA.intensity,
+    "comment": null,
+    "fitted": false,
+    "specimen": PCA.component,
+    "geographic": {"coordinates": geoCoordinates, "centerMass": geoMass},
+    "tectonic": {"coordinates": tectCoordinates, "centerMass": tectMass},
+    "version": __VERSION__,
+  };
 
 }
