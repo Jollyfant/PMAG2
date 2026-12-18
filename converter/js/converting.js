@@ -2131,15 +2131,17 @@ function convert_APPLICATIONSAVEOLD() {
   }
 
   const exportArray = specimens.map(function(specimen) {
-    // Convert steps back to old format
+    // Convert steps back to old format; a hidden step is marked, so that it is left out of the fits when read back
     const data = specimen.steps.map(function(step) {
-      return {
+      const row = {
         step: step.step,
         x: step.x,
         y: step.y,
         z: step.z,
         a95: step.error || 0
       };
+      if (step.visible === false) row.visible = false;
+      return row;
     });
 
     // Convert interpretations
@@ -2154,7 +2156,7 @@ function convert_APPLICATIONSAVEOLD() {
       }
 
       return {
-        steps: interp.steps.map(s => s.step),
+        steps: interp.steps.slice(),
         type: type,
         forced: interp.anchored || false
       };

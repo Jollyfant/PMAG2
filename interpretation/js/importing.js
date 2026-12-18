@@ -2140,6 +2140,9 @@ function importApplicationSaveOld(file) {
 
   var json = JSON.parse(file.data);
 
+  // Interpretations that cannot be re-made from their steps
+  var droppedFits = new Array();
+
   // Go over each sample
   json.forEach(function(specimen) {
 
@@ -2153,9 +2156,11 @@ function importApplicationSaveOld(file) {
       specimen.coreAzi += specimen.declinationCorrection;
     }
 
-    // Get the steps from the specimen 
+    // Get the steps from the specimen (hidden steps are marked "visible": false by the converter's export)
     var steps = specimen.data.map(function(step) {
-      return new Measurement(step.step, new Coordinates(step.x, step.y, step.z), Number(step.a95));
+      var measurement = new Measurement(step.step, new Coordinates(step.x, step.y, step.z), Number(step.a95));
+      if(step.visible === false) measurement.visible = false;
+      return measurement;
     });
 
     // Create the sample object
@@ -2187,21 +2192,18 @@ function importApplicationSaveOld(file) {
     specimen.GEO.forEach(function(interpretation) {
 
       // Very old versions have no steps
-      if(!Array.isArray(sample.steps)) {
+      if(!Array.isArray(sample.steps) || !Array.isArray(interpretation.steps)) {
         return;
       }
 
-      // The interpretation includes a list of used steps
-      sample.steps.forEach(function(step) {
+      // The interpretation includes a list of used steps (labels, compared as text)
+      var stepLabels = interpretation.steps.map(x => String(x).trim());
+      var selectedSteps = sample.steps.filter(step => step.visible && stepLabels.includes(step.step));
 
-        // Was included: set to true for the coming PCA
-        if(interpretation.steps.includes(step.step)) {
-          step.selected = true;
-        } else {
-          step.selected = false;
-        }
-
-      });
+      if(selectedSteps.length < 2) {
+        droppedFits.push(specimen.name);
+        return;
+      }
 
       // Map the interpretation type (dir === TAU1, gc === TAU3)
       var type;
@@ -2213,14 +2215,18 @@ function importApplicationSaveOld(file) {
         throw(new Exception("Could not determine the type of the PCA."));
       }
 
-      // Re-do the interpretation
-      makeInterpretation(sample, {"type": type, "anchored": interpretation.forced, "refresh": false});
+      // Re-do the interpretation (js/pca.js): no steps are left selected
+      sample.interpretations.push(makeComponent(sample, selectedSteps, {"type": type, "anchored": Boolean(interpretation.forced), "group": "ChRM"}));
 
     });
 
     specimens.push(sample);
 
   });
+
+  if(droppedFits.length > 0) {
+    notify("warning", "<b>" + file.name + "</b>: " + droppedFits.length + " interpretation(s) have fewer than two of their steps among the measurements and are left out: " + droppedFits.slice(0, 5).join(", ") + (droppedFits.length > 5 ? ", ..." : "") + ".");
+  }
 
 }
 
