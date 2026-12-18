@@ -698,11 +698,18 @@ function importMagic(file) {
   function listOf(names) {
     return names.slice(0, 5).join(", ") + (names.length > 5 ? ", ..." : "");
   }
+  var warnings = new Array();
   if(unmatchedFits.length > 0) {
-    notify("warning", "<b>" + file.name + "</b>: " + unmatchedFits.length + " component(s) are re-made on a different number of steps than the MagIC file gives (dir_n_measurements), so their directions can differ from those in the file: " + listOf(unmatchedFits) + ".");
+    warnings.push("<b>" + file.name + "</b>: " + unmatchedFits.length + " component(s) are re-made on a different number of steps than the MagIC file gives (dir_n_measurements), so their directions can differ from those in the file: " + listOf(unmatchedFits) + ".");
   }
   if(droppedFits.length > 0) {
-    notify("warning", "<b>" + file.name + "</b>: " + droppedFits.length + " component(s) could not be re-made from the measurements and are left out: " + listOf(droppedFits) + ".");
+    warnings.push("<b>" + file.name + "</b>: " + droppedFits.length + " component(s) could not be re-made from the measurements and are left out: " + listOf(droppedFits) + ".");
+  }
+  // One message, shown after the page's own message on the import (a notification replaces the previous one)
+  if(warnings.length > 0) {
+    setTimeout(function() {
+      notify("warning", warnings.join("<br>"));
+    }, 0);
   }
 
   // Add all specimens with steps to the application
@@ -2224,8 +2231,11 @@ function importApplicationSaveOld(file) {
 
   });
 
+  // Shown after the page's own message on the import (a notification replaces the previous one)
   if(droppedFits.length > 0) {
-    notify("warning", "<b>" + file.name + "</b>: " + droppedFits.length + " interpretation(s) have fewer than two of their steps among the measurements and are left out: " + droppedFits.slice(0, 5).join(", ") + (droppedFits.length > 5 ? ", ..." : "") + ".");
+    setTimeout(function() {
+      notify("warning", "<b>" + file.name + "</b>: " + droppedFits.length + " interpretation(s) have fewer than two of their steps among the measurements and are left out: " + droppedFits.slice(0, 5).join(", ") + (droppedFits.length > 5 ? ", ..." : "") + ".");
+    }, 0);
   }
 
 }
