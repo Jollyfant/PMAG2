@@ -1866,14 +1866,15 @@ function convert_GTK() {
     // Line 7: Metadata values — reverse the importer transforms:
     //   importer: coreAzimuth = (270 + gtkStr) % 360  => gtkStr = (coreAzimuth - 270 + 360) % 360
     //   importer: coreDip = 90 - gtkDip               => gtkDip = 90 - coreDip
-    // Line 7: Metadata values — guard against null
-    let lat = latitude ?? 0;
-    let lon = longitude ?? 0;
-    let strike = beddingStrike ?? 0;
-    let dip = beddingDip ?? 0;
-    let vol = volume ?? 0;
-    let gtkStr = ((coreAzimuth ?? 0) - 270 + 360) % 360;
-    let gtkDip = 90 - (coreDip ?? 0);
+    // Line 7: Metadata values — guard against null, and against text (importRennes keeps
+    // latitude, longitude and volume as read)
+    let lat = Number(latitude) || 0;
+    let lon = Number(longitude) || 0;
+    let strike = Number(beddingStrike) || 0;
+    let dip = Number(beddingDip) || 0;
+    let vol = Number(volume) || 0;
+    let gtkStr = ((Number(coreAzimuth) || 0) - 270 + 360) % 360;
+    let gtkDip = 90 - (Number(coreDip) || 0);
     let mass = 0;
 
     content += `${lat.toFixed(2).padStart(7)} ${lon.toFixed(2).padStart(7)} ` +

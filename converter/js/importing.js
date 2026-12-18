@@ -1208,13 +1208,29 @@ function importRS3(file) {
 
   // Remasoft files start with a line of column names. Files written by the RS3 export of
   // earlier versions of this application start with a blank line and place the values at
-  // other columns: latitude 21, longitude 31, SDec 74, SInc 79
+  // other columns: latitude 21, longitude 31, SDec 74, SInc 79, BDec 86, BInc 92
   var remasoftLayout = /^\uFEFF?Name\s/.test(file.data);
+
+  function legacyField(start, end, width) {
+
+    /*
+     * Function importRS3::legacyField
+     * Reads a header value of the earlier export, which wrote each value unrounded from its first column
+     * (padded to at least width columns), and then the next value over it: a long value (e.g. 188.10000000000002)
+     * runs on into the columns of the next ones, and its digits are left after a shorter next value. A value is
+     * read up to the column of the next one. Where the column before it is not blank, an earlier value may have
+     * run on into it, and only its first width columns, which hold its own characters, are read.
+     */
+
+    var text = /\S/.test(header.charAt(start - 1)) ? header.slice(start, start + width) : header.slice(start, end);
+    return Number(text.trim());
+
+  }
 
   // Extract latitude, longitude
   // Remasoft columns: Latitude 20-29, Longitude 30-40
-  var latitude = Number((remasoftLayout ? header.slice(20, 30) : header.slice(21, 31)).trim()) || null;
-  var longitude = Number((remasoftLayout ? header.slice(30, 41) : header.slice(31, 41)).trim()) || null;
+  var latitude = (remasoftLayout ? Number(header.slice(20, 30).trim()) : legacyField(21, 31, 4)) || null;
+  var longitude = (remasoftLayout ? Number(header.slice(30, 41).trim()) : legacyField(31, 41, 4)) || null;
 
   // Orientation parameters
   let P1 = Number(header.slice(110, 112));
@@ -1224,12 +1240,12 @@ function importRS3(file) {
 
   // Core parameters (dip = hade)
   // Each value over the full width of its Remasoft column: SDec 74-79, SInc 80-85, BDec 86-91, BInc 92-97
-  var coreAzimuth = Number(header.slice(74, remasoftLayout ? 80 : 79).trim());
-  var coreDip = Number(header.slice(remasoftLayout ? 80 : 79, 86).trim());
+  var coreAzimuth = remasoftLayout ? Number(header.slice(74, 80).trim()) : legacyField(74, 79, 3);
+  var coreDip = remasoftLayout ? Number(header.slice(80, 86).trim()) : legacyField(79, 86, 3);
 
   // Bedding parameters
-  var beddingStrike = Number(header.slice(86, 92).trim());
-  var beddingDip = Number(header.slice(92, 98).trim());
+  var beddingStrike = remasoftLayout ? Number(header.slice(86, 92).trim()) : legacyField(86, 92, 4);
+  var beddingDip = remasoftLayout ? Number(header.slice(92, 98).trim()) : legacyField(92, 98, 3);
   var orientations = convertAgico(P1, P2, P3, P4, coreAzimuth, coreDip, beddingStrike, beddingDip);
 
   // Go over each demagnetization step: rows of stored interpretations (ID C or G) are not steps
