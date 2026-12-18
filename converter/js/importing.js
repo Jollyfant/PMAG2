@@ -414,6 +414,11 @@ function importMagic(file) {
     return null;
   }
 
+  function roundStep(value) {
+    // A step in mT or °C converted from T or K, without the floating point error of the conversion
+    return Math.round(value * 1E6) / 1E6;
+  }
+
   function CSV2Object(header, x) {
     var object = new Object();
     var parameters = x.split(/\t/);
@@ -522,11 +527,9 @@ function importMagic(file) {
             var methods = [];
           }
 
-          magicSpecimens[object.specimen] = {
-            "demagnetizationType": null,
-            "coordinates": "specimen",
-            "format": "MAGIC",
-            "version": __VERSION__,
+          // A specimen has one row per component and coordinate system (dir_tilt_correction -1, 0, 100):
+          // keep every component, once
+          var fit = {
             "minStep": Number(object["meas_step_min"]),
             "maxStep": Number(object["meas_step_max"]),
             "anchored": methods.includes("DE-BFL-A") || (methods.includes("DE-BFP") && object["dir_mad_anc"] !== undefined && object["dir_mad_anc"] !== ""),
@@ -537,16 +540,42 @@ function importMagic(file) {
                   ? "TAU1"
                   : null,
             "unit": object["meas_step_unit"],
+            "group": (object["dir_comp"] || "").trim() || "ChRM",
+            "nMeasurements": firstNumber(object["dir_n_measurements"])
+          };
+
+          if(magicSpecimens.hasOwnProperty(object.specimen)) {
+            // The volume of the first row of the specimen that gives one
+            if(magicSpecimens[object.specimen].volume === null && volume !== null) {
+              magicSpecimens[object.specimen].volume = 1E6 * volume;
+            }
+            var fits = magicSpecimens[object.specimen].fits;
+            var key = [fit.group, fit.type, fit.minStep, fit.maxStep, fit.unit].join("|");
+            if(fit.type !== null && !fits.some(x => [x.group, x.type, x.minStep, x.maxStep, x.unit].join("|") === key)) {
+              fits.push(fit);
+            }
+            return;
+          }
+
+          // Lithology of the sample, or else of its site (the first one when several are listed)
+          var lithology = (sample["lithologies"] || site["lithologies"] || "").split(":")[0].trim() || null;
+
+          magicSpecimens[object.specimen] = {
+            "demagnetizationType": null,
+            "coordinates": "specimen",
+            "format": "MAGIC",
+            "version": __VERSION__,
+            "fits": fit.type === null ? [] : [fit],
             "created": new Date().toISOString(),
             "steps": new Array(),
             "level": level,
             "longitude": longitude,
             "latitude": latitude,
             "age": age,
-            "sample": object.specimen,
+            "sample": object.sample,
             "ageMin": ageLow,
             "ageMax": ageHigh,
-            "lithology": null,
+            "lithology": lithology,
             "name": object.specimen,
             "volume": volume === null ? null : 1E6 * volume,
             "beddingStrike": roundToPrecisionOf(((Number(sample["bed_dip_direction"]) - 90) % 360 + 360) % 360, sample["bed_dip_direction"]) || 0,
@@ -574,11 +603,12 @@ function importMagic(file) {
 
           var step, demagnetizationType;
 
+          // Rounded to 1E-6 mT or °C, so that e.g. 0.009000000000000001 T is the step 9, not 9.000000000000002
           if(types.includes("LP-DIR-AF")) {
-            step = Number(object["treat_ac_field"]) * 1000;
+            step = roundStep(Number(object["treat_ac_field"]) * 1000);
             demagnetizationType = "alternating";
           } else if(types.includes("LP-DIR-T")) {
-            step = Number(object["treat_temp"]) - 273;
+            step = roundStep(Number(object["treat_temp"]) - 273);
             demagnetizationType = "thermal";
           } else {
             return;
@@ -598,6 +628,8 @@ function importMagic(file) {
           var measurement = new Measurement(step.toString(), coordinates, null);
           // Steps of quality b were hidden (excluded) in Paleomagnetism.org
           if(object["quality"] === "b") measurement.visible = false;
+          // The type of each step, to match fits on mixed alternating field and thermal specimens (removed below)
+          measurement.demagnetizationType = demagnetizationType;
           specimen.steps.push(measurement);
           specimen.demagnetizationType = demagnetizationType;
         });
@@ -606,72 +638,109 @@ function importMagic(file) {
 
   });
 
-  // Re-apply existing interpretations (without UI side effects)
+  // Re-apply existing interpretations (without UI side effects): one for each component
+  var unmatchedFits = new Array();
+  var droppedFits = new Array();
+
   Object.values(magicSpecimens).forEach(function(specimen) {
 
-    // Convert stored min/max step units to internal units (mT and °C)
-    if(specimen.demagnetizationType === "alternating" && specimen.unit === "T") {
-      specimen.minStep *= 1000;
-      specimen.maxStep *= 1000;
-    } else if(specimen.demagnetizationType === "thermal" && specimen.unit === "K") {
-      specimen.minStep -= 273;
-      specimen.maxStep -= 273;
-    }
+    specimen.fits.forEach(function(fit) {
 
-    // Mark which steps fall within the interpreted range
-    specimen.steps.forEach(function(step) {
-      step.selected = (!isNaN(specimen.minStep) && !isNaN(specimen.maxStep))
-        ? (step.visible && specimen.minStep <= step.step && step.step <= specimen.maxStep)
-        : false;
+      // The type of the steps of this fit, from the unit of its bounds (T: alternating field, K: thermal)
+      var fitType = fit.unit === "T" ? "alternating" : (fit.unit === "K" ? "thermal" : specimen.demagnetizationType);
+
+      // Convert stored min/max step units to internal units (mT and °C)
+      var minStep = fit.minStep;
+      var maxStep = fit.maxStep;
+      if(fit.unit === "T") {
+        minStep = roundStep(minStep * 1000);
+        maxStep = roundStep(maxStep * 1000);
+      } else if(fit.unit === "K") {
+        minStep = roundStep(minStep - 273);
+        maxStep = roundStep(maxStep - 273);
+      }
+
+      // The fit runs from the step at its lower bound to the step at its upper bound in the order
+      // of measurement (as PmagPy writes the bounds), so a step measured before the first one (e.g. the
+      // NRM before a low-temperature step) is left out. Hidden steps (quality b) are left out. When a
+      // bound was measured more than once, the file does not say which of these steps starts or ends the
+      // fit: the first pair of a lower and an upper bound that gives dir_n_measurements steps is taken, or
+      // else the first lower bound and the last upper bound. When a bound is not a measured step, or only
+      // the steps within the range give dir_n_measurements (bounds written as the lowest and highest
+      // treatment), the steps within the range are taken.
+      var sameStep = (a, b) => Math.abs(Number(a) - b) < 1E-3;
+      var candidates = specimen.steps.filter(x => x.visible && (fitType === null || x.demagnetizationType === fitType));
+      var starts = candidates.map((x, i) => i).filter(i => sameStep(candidates[i].step, minStep));
+      var ends = candidates.map((x, i) => i).filter(i => sameStep(candidates[i].step, maxStep));
+      var first = starts.length > 0 ? starts[0] : -1;
+      var last = -1;
+      starts.some(function(start) {
+        var end = ends.find(i => i - start + 1 === fit.nMeasurements);
+        if(end === undefined) return false;
+        first = start;
+        last = end;
+        return true;
+      });
+      if(last === -1 && first >= 0 && ends.length > 0 && ends[ends.length - 1] >= first) last = ends[ends.length - 1];
+
+      var inOrder = (first >= 0 && last >= first) ? candidates.slice(first, last + 1) : null;
+      var inRange = (!isNaN(minStep) && !isNaN(maxStep)) ? candidates.filter(x => minStep <= Number(x.step) && Number(x.step) <= maxStep) : [];
+
+      var selectedSteps;
+      if(inOrder !== null && (fit.nMeasurements === null || inOrder.length === fit.nMeasurements || inRange.length !== fit.nMeasurements)) {
+        selectedSteps = inOrder;
+      } else {
+        selectedSteps = inRange;
+      }
+
+      if(specimen.steps.length > 0 && fit.nMeasurements !== null && selectedSteps.length !== fit.nMeasurements) {
+        console.warn("Component " + fit.group + " of " + specimen.name + " was fitted to " + fit.nMeasurements + " steps in the MagIC file, but " + selectedSteps.length + " steps fall within its bounds.");
+        if(selectedSteps.length >= 2) {
+          unmatchedFits.push(specimen.name + " (" + fit.group + ")");
+        }
+      }
+
+      if(selectedSteps.length < 2 || fit.type === null) {
+        if(specimen.steps.length > 0 && fit.type !== null) {
+          droppedFits.push(specimen.name + " (" + fit.group + ")");
+        }
+        return;
+      }
+
+      try {
+        specimen.interpretations.push(makeComponent(specimen, selectedSteps, {"type": fit.type, "anchored": fit.anchored, "group": fit.group}));
+      } catch(e) {
+        console.warn("Could not auto-apply interpretation " + fit.group + " for " + specimen.name + ": " + e);
+        droppedFits.push(specimen.name + " (" + fit.group + ")");
+      }
+
     });
 
-    var selectedSteps = specimen.steps.filter(s => s.selected);
+    specimen.steps.forEach(function(step) {
+      delete step.demagnetizationType;
+    });
 
-    if(selectedSteps.length >= 2 && specimen.type !== null) {
-      try {
-        var options = {
-          "type": specimen.type,
-          "anchored": specimen.anchored,
-          "refresh": false
-        };
-
-        var PCA = makeInterpretations(options, selectedSteps, "specimen");
-
-        var geoCoordinates = inReferenceCoordinates("geographic", specimen, PCA.component.coordinates);
-        var geoMass = inReferenceCoordinates("geographic", specimen, PCA.component.centerMass);
-        var tectCoordinates = inReferenceCoordinates("tectonic", specimen, PCA.component.coordinates);
-        var tectMass = inReferenceCoordinates("tectonic", specimen, PCA.component.centerMass);
-
-        if(options.type === "TAU3" && geoCoordinates.z > 0) geoCoordinates = geoCoordinates.reflect();
-        if(options.type === "TAU3" && tectCoordinates.z > 0) tectCoordinates = tectCoordinates.reflect();
-
-        specimen.interpretations.push({
-          "steps": selectedSteps.map(x => x.step),
-          "anchored": options.anchored,
-          "type": options.type,
-          "created": new Date().toISOString(),
-          "group": GROUP,
-          "MAD": PCA.MAD,
-          "intensity": PCA.intensity,
-          "comment": null,
-          "fitted": false,
-          "specimen": PCA.component,
-          "geographic": {"coordinates": geoCoordinates, "centerMass": geoMass},
-          "tectonic": {"coordinates": tectCoordinates, "centerMass": tectMass},
-          "version": __VERSION__,
-        });
-      } catch(e) {
-        console.warn("Could not auto-apply interpretation for " + specimen.name + ": " + e);
-      }
-    }
-
-    delete specimen.minStep;
-    delete specimen.maxStep;
-    delete specimen.type;
-    delete specimen.unit;
-    delete specimen.anchored;
+    delete specimen.fits;
 
   });
+
+  // Components that could not be re-made on the steps the file gives for them: the user should check these
+  function listOf(names) {
+    return names.slice(0, 5).join(", ") + (names.length > 5 ? ", ..." : "");
+  }
+  var warnings = new Array();
+  if(unmatchedFits.length > 0) {
+    warnings.push("<b>" + file.name + "</b>: " + unmatchedFits.length + " component(s) are re-made on a different number of steps than the MagIC file gives (dir_n_measurements), so their directions can differ from those in the file: " + listOf(unmatchedFits) + ".");
+  }
+  if(droppedFits.length > 0) {
+    warnings.push("<b>" + file.name + "</b>: " + droppedFits.length + " component(s) could not be re-made from the measurements and are left out: " + listOf(droppedFits) + ".");
+  }
+  // One message, shown after the page's own message on the import (a notification replaces the previous one)
+  if(warnings.length > 0) {
+    setTimeout(function() {
+      notify("warning", warnings.join("<br>"));
+    }, 0);
+  }
 
   // Add all specimens with steps to the application
   Object.values(magicSpecimens).forEach(function(specimen) {
@@ -2042,6 +2111,9 @@ function importApplicationSaveOld(file) {
 
   var json = JSON.parse(file.data);
 
+  // Interpretations that cannot be re-made from their steps
+  var droppedFits = new Array();
+
   // Go over each sample
   json.forEach(function(specimen) {
 
@@ -2055,9 +2127,11 @@ function importApplicationSaveOld(file) {
       specimen.coreAzi += specimen.declinationCorrection;
     }
 
-    // Get the steps from the specimen 
+    // Get the steps from the specimen (hidden steps are marked "visible": false by the converter's export)
     var steps = specimen.data.map(function(step) {
-      return new Measurement(step.step, new Coordinates(step.x, step.y, step.z), Number(step.a95));
+      var measurement = new Measurement(step.step, new Coordinates(step.x, step.y, step.z), Number(step.a95));
+      if(step.visible === false) measurement.visible = false;
+      return measurement;
     });
 
     // Create the sample object
@@ -2090,21 +2164,18 @@ function importApplicationSaveOld(file) {
     specimen.GEO.forEach(function(interpretation) {
 
       // Very old versions have no steps
-      if(!Array.isArray(sample.steps)) {
+      if(!Array.isArray(sample.steps) || !Array.isArray(interpretation.steps)) {
         return;
       }
 
-      // The interpretation includes a list of used steps
-      sample.steps.forEach(function(step) {
+      // The interpretation includes a list of used steps (labels, compared as text)
+      var stepLabels = interpretation.steps.map(x => String(x).trim());
+      var selectedSteps = sample.steps.filter(step => step.visible && stepLabels.includes(step.step));
 
-        // Was included: set to true for the coming PCA
-        if(interpretation.steps.includes(step.step)) {
-          step.selected = true;
-        } else {
-          step.selected = false;
-        }
-
-      });
+      if(selectedSteps.length < 2) {
+        droppedFits.push(specimen.name);
+        return;
+      }
 
       // Map the interpretation type (dir === TAU1, gc === TAU3)
       var type;
@@ -2116,14 +2187,21 @@ function importApplicationSaveOld(file) {
         throw(new Exception("Could not determine the type of the PCA."));
       }
 
-      // Re-do the interpretation
-      makeInterpretation(sample, {"type": type, "anchored": interpretation.forced, "refresh": false});
+      // Re-do the interpretation (js/pca.js): no steps are left selected
+      sample.interpretations.push(makeComponent(sample, selectedSteps, {"type": type, "anchored": Boolean(interpretation.forced), "group": "ChRM"}));
 
     });
 
     specimens.push(sample);
 
   });
+
+  // Shown after the page's own message on the import (a notification replaces the previous one)
+  if(droppedFits.length > 0) {
+    setTimeout(function() {
+      notify("warning", "<b>" + file.name + "</b>: " + droppedFits.length + " interpretation(s) have fewer than two of their steps among the measurements and are left out: " + droppedFits.slice(0, 5).join(", ") + (droppedFits.length > 5 ? ", ..." : "") + ".");
+    }, 0);
+  }
 
 }
 
